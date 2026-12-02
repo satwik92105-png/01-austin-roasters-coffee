@@ -1,0 +1,8 @@
+User-agent: *
+Allow: /
+Disallow: /tier2/admin.html
+Disallow: /tier3/admin.html
+Disallow: /tier3/kitchen.html
+Disallow: /owner.html
+
+Sitemap: https://satwik92105-png.github.io/01-austin-roasters-coffee/sitemap.xml

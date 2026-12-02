@@ -167,10 +167,10 @@
         </button>
 
         <div class="cart-drawer-overlay" id="cart-drawer-overlay"></div>
-        <div class="cart-drawer" id="cart-drawer" data-lenis-prevent>
+        <div class="cart-drawer" id="cart-drawer" role="dialog" aria-modal="true" aria-label="Shopping Cart" data-lenis-prevent>
           <div class="cart-header">
             <h3><span>🛒</span> Your Order</h3>
-            <button class="cart-close-btn" id="cart-close-btn">&times;</button>
+            <button class="cart-close-btn" id="cart-close-btn" type="button" aria-label="Close Cart">&times;</button>
           </div>
           
           <div class="cart-items-wrap" id="cart-items-wrap">
@@ -208,7 +208,7 @@
 
         <!-- Checkout / Pickup Modal -->
         <div class="modal-overlay" id="checkout-modal-overlay" data-lenis-prevent>
-          <div class="modal-card" id="checkout-modal" data-lenis-prevent onclick="event.stopPropagation()" onmousedown="event.stopPropagation()" onpointerdown="event.stopPropagation()">
+          <div class="modal-card" id="checkout-modal" role="dialog" aria-modal="true" aria-labelledby="modal-checkout-heading" data-lenis-prevent onclick="event.stopPropagation()" onmousedown="event.stopPropagation()" onpointerdown="event.stopPropagation()">
             <div class="modal-header" onclick="event.stopPropagation()">
               <h3 id="modal-checkout-heading"><span>☕</span> Complete Pickup Order</h3>
               <button class="modal-close-btn" id="checkout-close-btn" type="button" aria-label="Close Checkout">&times;</button>
@@ -217,19 +217,19 @@
             <div class="modal-body" onclick="event.stopPropagation()" onmousedown="event.stopPropagation()" onpointerdown="event.stopPropagation()">
               <form id="checkout-form" onclick="event.stopPropagation()" onmousedown="event.stopPropagation()" onpointerdown="event.stopPropagation()">
                 <div class="form-group">
-                  <label class="form-label">Full Name *</label>
+                  <label class="form-label" for="cust-name">Full Name *</label>
                   <input type="text" id="cust-name" class="form-input" required placeholder="Your Full Name">
                 </div>
                 <div class="form-group">
-                  <label class="form-label">Phone Number (for pickup SMS) *</label>
+                  <label class="form-label" for="cust-phone">Phone Number (for pickup SMS) *</label>
                   <input type="tel" id="cust-phone" class="form-input" required placeholder="(512) 555-0199">
                 </div>
                 <div class="form-group" id="tier3-email-group" style="display:none;">
-                  <label class="form-label">Email Address (for instant receipt & QR pickup pass) *</label>
+                  <label class="form-label" for="cust-email">Email Address (for instant receipt & QR pickup pass) *</label>
                   <input type="email" id="cust-email" class="form-input" placeholder="you@domain.com">
                 </div>
                 <div class="form-group">
-                  <label class="form-label">Special Barista Notes (Optional)</label>
+                  <label class="form-label" for="cust-notes">Special Barista Notes (Optional)</label>
                   <textarea id="cust-notes" class="form-textarea" rows="2" placeholder="Extra hot, oat milk on side, etc."></textarea>
                 </div>
 
@@ -1457,16 +1457,116 @@
     }
   }
 
-  // Auto-init on DOMContentLoaded
-  if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', () => {
-      initTier3GoogleAuth();
-      initWhatsAppWidget();
+  // Skeleton Loader Helper while /api/menu fetches
+  window.renderMenuSkeletons = function(container, count = 6) {
+    if (!container) return;
+    let html = '';
+    for (let i = 0; i < count; i++) {
+      html += `
+        <div class="skeleton-card" aria-hidden="true">
+          <div class="skeleton-box"></div>
+          <div class="skeleton-line short"></div>
+          <div class="skeleton-line med"></div>
+          <div class="skeleton-line"></div>
+        </div>`;
+    }
+    container.innerHTML = html;
+  };
+
+  // Global Accessibility Enhancements (Skip link + Escape modal dismissal + Icon button aria-labels)
+  function initAccessibilityEnhancements() {
+    if (!document.querySelector('.skip-to-content')) {
+      const target = document.querySelector('main, [role="main"], #main-content, section');
+      if (target && !target.id) target.id = 'main-content';
+      const skipHref = target ? `#${target.id}` : '#main-content';
+      const skip = document.createElement('a');
+      skip.href = skipHref;
+      skip.className = 'skip-to-content';
+      skip.textContent = 'Skip to main content';
+      document.body.insertBefore(skip, document.body.firstChild);
+    }
+
+    // Ensure common icon-only close buttons have accessible names
+    document.querySelectorAll('.modal-close-btn, .cart-close-btn, #mobile-drawer-close').forEach(btn => {
+      if (!btn.getAttribute('aria-label')) {
+        btn.setAttribute('aria-label', 'Close dialog');
+      }
     });
-  } else {
+
+    if (!window.__ftEscapeBound) {
+      window.__ftEscapeBound = true;
+      document.addEventListener('keydown', (e) => {
+        if (e.key !== 'Escape') return;
+        document.querySelectorAll('.modal-overlay.is-open, .modal-backdrop.is-open').forEach(ov => {
+          ov.classList.remove('is-open');
+        });
+        const drawer = document.getElementById('cart-drawer');
+        const backdrop = document.getElementById('cart-backdrop');
+        if (drawer && drawer.classList.contains('is-open')) {
+          drawer.classList.remove('is-open');
+          if (backdrop) backdrop.classList.remove('is-open');
+        }
+        const navDrawer = document.getElementById('mobile-nav-drawer');
+        const navBackdrop = document.getElementById('mobile-nav-backdrop');
+        if (navDrawer && navDrawer.classList.contains('is-open')) {
+          navDrawer.classList.remove('is-open');
+          if (navBackdrop) navBackdrop.classList.remove('is-open');
+        }
+      });
+    }
+  }
+
+  // Sticky Bottom Mobile Conversion Bar (Tier 2 & Tier 3 Customer Pages <= 768px)
+  function initMobileStickyBar() {
+    const path = (window.location.pathname || '').toLowerCase();
+    if (path.includes('admin') || path.includes('kitchen') || path.includes('owner') || path.includes('privacy') || path.includes('terms') || path.includes('refund') || path.includes('404')) return;
+    const isTier2 = path.includes('/tier2/') || path.includes('tier2');
+    const isTier3 = path.includes('/tier3/') || path.includes('tier3');
+    if (!isTier2 && !isTier3) return;
+    if (document.getElementById('mobile-sticky-bar')) return;
+
+    const menuHref = isTier3 ? (path.endsWith('/tier3/') || path.endsWith('/tier3/index.html') ? 'menu.html' : 'menu.html') : 'menu.html';
+    const bar = document.createElement('nav');
+    bar.id = 'mobile-sticky-bar';
+    bar.className = 'mobile-sticky-bar';
+    bar.setAttribute('aria-label', 'Mobile Quick Actions');
+    const initialCount = (CartManager && Array.isArray(CartManager.items)) ? CartManager.items.reduce((acc, i) => acc + i.qty, 0) : 0;
+
+    bar.innerHTML = `
+      <a href="${menuHref}" class="mobile-sticky-cta" id="mobile-sticky-order-btn">Order Ahead</a>
+      <button type="button" class="mobile-sticky-cart" id="mobile-sticky-cart-btn" aria-label="Open Cart">
+        <span>🛒 Cart (<span data-cart-count>${initialCount}</span>)</span>
+      </button>
+    `;
+    document.body.appendChild(bar);
+    document.body.classList.add('has-mobile-sticky-bar');
+
+    const cartBtn = document.getElementById('mobile-sticky-cart-btn');
+    if (cartBtn) {
+      cartBtn.addEventListener('click', () => {
+        if (window.CartManager && typeof window.CartManager.openDrawer === 'function') {
+          window.CartManager.openDrawer();
+        } else {
+          window.location.href = menuHref;
+        }
+      });
+    }
+  }
+
+  // Auto-init on DOMContentLoaded
+  function bootComponents() {
+    initAccessibilityEnhancements();
     initTier3GoogleAuth();
     initWhatsAppWidget();
+    initMobileStickyBar();
+  }
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', bootComponents);
+  } else {
+    bootComponents();
   }
   window.initTier3GoogleAuth = initTier3GoogleAuth;
   window.initWhatsAppWidget = initWhatsAppWidget;
+  window.initMobileStickyBar = initMobileStickyBar;
 })(typeof window !== 'undefined' ? window : (typeof globalThis !== 'undefined' ? globalThis : this));
