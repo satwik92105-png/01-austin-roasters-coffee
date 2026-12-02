@@ -4,8 +4,8 @@
   <meta charset="UTF-8">
   <meta name="robots" content="noindex, nofollow">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Barista KDS — Flat Track Coffee Roasters</title>
-  <link rel="stylesheet" href="../shared/styles.css?v=22.0">
+  <title>Barista Kitchen Display System — Flat Track Coffee Roasters</title>
+  <link rel="stylesheet" href="../shared/styles.css?v=24.0">
   <style>
     body {
       background-color: #050404;
@@ -85,6 +85,20 @@
       text-align: center;
     }
   </style>
+  <!-- SEO & Schema.org -->
+  <meta name="description" content="Internal live barista kitchen display queue for espresso preparation.">
+  <meta name="robots" content="noindex, nofollow">
+  <link rel="canonical" href="https://satwik92105-png.github.io/01-austin-roasters-coffee/tier3/kitchen.html">
+  <meta property="og:title" content="Barista Kitchen Display System — Flat Track Coffee Roasters">
+  <meta property="og:description" content="Internal live barista kitchen display queue for espresso preparation.">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://satwik92105-png.github.io/01-austin-roasters-coffee/tier3/kitchen.html">
+  <meta property="og:image" content="https://images.unsplash.com/photo-1559056199-641a0ac8b55e?w=1200&auto=format&fit=crop&q=80">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Barista Kitchen Display System — Flat Track Coffee Roasters">
+  <meta name="twitter:description" content="Internal live barista kitchen display queue for espresso preparation.">
+  <meta name="twitter:image" content="https://images.unsplash.com/photo-1559056199-641a0ac8b55e?w=1200&auto=format&fit=crop&q=80">
+  <!-- /SEO & Schema.org -->
 </head>
 <body>
 
@@ -112,8 +126,8 @@
     <!-- Rendered dynamically -->
   </main>
 
-  <script src="../shared/api-client.js?v=22.0"></script>
-  <script src="../shared/components.js?v=22.0"></script>
+  <script src="../shared/api-client.js?v=24.0"></script>
+  <script src="../shared/components.js?v=24.0"></script>
   <script>
     document.addEventListener('DOMContentLoaded', () => {
       // Live digital clock
@@ -174,6 +188,7 @@
           return;
         }
 
+        const esc = window.escapeHtml || (s => String(s ?? ''));
         grid.innerHTML = activeOrders.map(o => {
           const statusClass = o.status === 'New Order' ? 'status-new' :
                               o.status === 'Preparing' ? 'status-prep' : 'status-ready';
@@ -182,36 +197,36 @@
             <div class="kds-card ${statusClass}">
               <div class="kds-card-header">
                 <div>
-                  <b style="font-size:1.3rem; color:var(--text-primary);">#${o.id}</b>
-                  <div style="font-size:0.85rem; color:var(--accent-gold); font-weight:600;">${o.customerName}</div>
+                  <b style="font-size:1.3rem; color:var(--text-primary);">#${esc(o.id)}</b>
+                  <div style="font-size:0.85rem; color:var(--accent-gold); font-weight:600;">${esc(o.customerName)}</div>
                 </div>
-                <span class="pill-badge" style="margin:0; font-size:0.75rem;">${o.status}</span>
+                <span class="pill-badge" style="margin:0; font-size:0.75rem;">${esc(o.status)}</span>
               </div>
 
               <div class="kds-card-body">
                 ${(o.items || []).map(i => `
                   <div class="kds-item-line">
-                    <span>${i.qty}x ${i.name}</span>
+                    <span>${parseInt(i.qty, 10) || 1}x ${esc(i.name)}</span>
                   </div>
-                  ${i.customizations ? `<div style="font-size:0.88rem; color:var(--accent-gold); margin-bottom:0.7rem;">⤷ ${i.customizations}</div>` : ''}
+                  ${i.customizations ? `<div style="font-size:0.88rem; color:var(--accent-gold); margin-bottom:0.7rem;">⤷ ${esc(i.customizations)}</div>` : ''}
                 `).join('')}
 
-                ${o.notes ? `<div style="background:#261f1a; padding:0.6rem; border-radius:8px; font-size:0.82rem; color:#f59e0b; margin-top:0.8rem;">Note: ${o.notes}</div>` : ''}
+                ${o.notes ? `<div style="background:#261f1a; padding:0.6rem; border-radius:8px; font-size:0.82rem; color:#f59e0b; margin-top:0.8rem;">Note: ${esc(o.notes)}</div>` : ''}
               </div>
 
               <div class="kds-card-footer">
-                ${o.status === 'New Order' ? `
-                  <button class="kds-bump-btn" style="background:#f59e0b; color:#0b0908;" onclick="bumpKdsOrder('${o.id}', 'Preparing')">
+                ${(o.status === 'New Order' || o.status === 'Awaiting Payment' || o.status === 'Paid Online') ? `
+                  <button class="kds-bump-btn" style="background:#f59e0b; color:#0b0908;" onclick="bumpKdsOrder('${esc(o.id)}', 'Preparing')">
                     Start Brew ☕
                   </button>
                 ` : ''}
                 ${o.status === 'Preparing' ? `
-                  <button class="kds-bump-btn" style="background:#10b981; color:white;" onclick="bumpKdsOrder('${o.id}', 'Ready for Pickup')">
+                  <button class="kds-bump-btn" style="background:#10b981; color:white;" onclick="bumpKdsOrder('${esc(o.id)}', 'Ready for Pickup')">
                     Ready at Counter 🔔
                   </button>
                 ` : ''}
                 ${o.status === 'Ready for Pickup' ? `
-                  <button class="kds-bump-btn" style="background:var(--bg-surface); color:var(--text-primary); border:1px solid var(--border-medium);" onclick="bumpKdsOrder('${o.id}', 'Picked Up')">
+                  <button class="kds-bump-btn" style="background:var(--bg-surface); color:var(--text-primary); border:1px solid var(--border-medium);" onclick="bumpKdsOrder('${esc(o.id)}', 'Picked Up')">
                     Complete / Clear ✓
                   </button>
                 ` : ''}

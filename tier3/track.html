@@ -3,8 +3,8 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Live Order Tracker & Rewards — Flat Track Roasters</title>
-  <link rel="stylesheet" href="../shared/styles.css?v=22.0">
+  <title>Live Order Tracker & Rewards — Flat Track Coffee Roasters</title>
+  <link rel="stylesheet" href="../shared/styles.css?v=24.0">
   <style>
     .track-hero {
       padding: 3.5rem 0 2rem 0;
@@ -135,6 +135,105 @@
       .loyalty-banner { flex-direction: column; text-align: center; }
     }
   </style>
+  <!-- SEO & Schema.org -->
+  <meta name="description" content="Real-time barista queue tracking and Roast Club pickup verification for your Flat Track Coffee order.">
+  <link rel="canonical" href="https://satwik92105-png.github.io/01-austin-roasters-coffee/tier3/track.html">
+  <meta property="og:title" content="Live Order Tracker & Rewards — Flat Track Coffee Roasters">
+  <meta property="og:description" content="Real-time barista queue tracking and Roast Club pickup verification for your Flat Track Coffee order.">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://satwik92105-png.github.io/01-austin-roasters-coffee/tier3/track.html">
+  <meta property="og:image" content="https://images.unsplash.com/photo-1559056199-641a0ac8b55e?w=1200&auto=format&fit=crop&q=80">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Live Order Tracker & Rewards — Flat Track Coffee Roasters">
+  <meta name="twitter:description" content="Real-time barista queue tracking and Roast Club pickup verification for your Flat Track Coffee order.">
+  <meta name="twitter:image" content="https://images.unsplash.com/photo-1559056199-641a0ac8b55e?w=1200&auto=format&fit=crop&q=80">
+  <script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "CafeOrCoffeeShop",
+  "name": "Flat Track Coffee Roasters",
+  "url": "https://satwik92105-png.github.io/01-austin-roasters-coffee/tier3/index.html",
+  "telephone": "+1-512-540-6033",
+  "priceRange": "$$",
+  "servesCuisine": [
+    "Specialty Coffee",
+    "Espresso",
+    "Pastries"
+  ],
+  "address": {
+    "@type": "PostalAddress",
+    "streetAddress": "1611 E Cesar Chavez St",
+    "addressLocality": "Austin",
+    "addressRegion": "TX",
+    "postalCode": "78702",
+    "addressCountry": "US"
+  },
+  "openingHoursSpecification": [
+    {
+      "@type": "OpeningHoursSpecification",
+      "dayOfWeek": [
+        "Monday",
+        "Tuesday",
+        "Wednesday",
+        "Thursday",
+        "Friday"
+      ],
+      "opens": "06:30",
+      "closes": "17:00"
+    },
+    {
+      "@type": "OpeningHoursSpecification",
+      "dayOfWeek": [
+        "Saturday",
+        "Sunday"
+      ],
+      "opens": "07:00",
+      "closes": "18:00"
+    }
+  ],
+  "hasMenu": {
+    "@type": "Menu",
+    "name": "Flat Track Espresso & Whole-Bean Menu",
+    "url": "https://satwik92105-png.github.io/01-austin-roasters-coffee/tier3/menu.html",
+    "hasMenuSection": [
+      {
+        "@type": "MenuSection",
+        "name": "Signature Espresso & Brews",
+        "hasMenuItem": [
+          {
+            "@type": "MenuItem",
+            "name": "Dogspeed Espresso Double",
+            "offers": {
+              "@type": "Offer",
+              "price": "4.00",
+              "priceCurrency": "USD"
+            }
+          },
+          {
+            "@type": "MenuItem",
+            "name": "Flat Track Classic Cortado",
+            "offers": {
+              "@type": "Offer",
+              "price": "4.75",
+              "priceCurrency": "USD"
+            }
+          },
+          {
+            "@type": "MenuItem",
+            "name": "Dogspeed Blend Whole Bean (12oz)",
+            "offers": {
+              "@type": "Offer",
+              "price": "19.50",
+              "priceCurrency": "USD"
+            }
+          }
+        ]
+      }
+    ]
+  }
+}
+  </script>
+  <!-- /SEO & Schema.org -->
 </head>
 <body>
 
@@ -280,10 +379,15 @@
         Flat Track Coffee Roasters · <a href="https://maps.google.com/?q=Flat+Track+Coffee+1611+E+Cesar+Chavez+St+Austin+TX" target="_blank" style="color:var(--accent-gold); text-decoration:underline;"><a href="https://maps.google.com/?q=Flat+Track+Coffee+1611+E+Cesar+Chavez+St+Austin+TX" target="_blank" style="color:var(--accent-gold); text-decoration:underline;">4.7★ on Google Maps (880+ Reviews)</a></a> · 1611 E Cesar Chavez St, Austin, TX · © 2026
       </p>
     </div>
-  </footer>
+        <div class="legal-links" style="display:flex; justify-content:center; gap:1.25rem; flex-wrap:wrap; font-size:0.8rem; color:var(--text-muted); margin:0.65rem auto 0 auto; text-align:center;">
+        <a href="../privacy.html" style="color:inherit; text-decoration:underline;">Privacy Policy</a>
+        <a href="../terms.html" style="color:inherit; text-decoration:underline;">Terms of Service</a>
+        <a href="../refund-policy.html" style="color:inherit; text-decoration:underline;">Refund Policy</a>
+      </div>
+</footer>
 
-  <script src="../shared/api-client.js?v=22.0"></script>
-  <script src="../shared/components.js?v=22.0"></script>
+  <script src="../shared/api-client.js?v=24.0"></script>
+  <script src="../shared/components.js?v=24.0"></script>
   <script>
     document.addEventListener('DOMContentLoaded', async () => {
       initAustinTimeBadge('austin-status-badge');
@@ -299,18 +403,11 @@
       async function renderTracker() {
         if (!window.FlatTrackAPI) return;
 
-        // Auto-load latest active order from /api/orders if not set
+        // Auto-load latest customer active order from local session
         if (!activeOrderId) {
-          try {
-            const allOrders = await window.FlatTrackAPI.getOrders();
-            if (allOrders && allOrders.length > 0) {
-              const active = allOrders.find(o => o.status !== 'Picked Up' && o.status !== 'Completed') || allOrders[0];
-              if (active && active.id) {
-                activeOrderId = active.id;
-                localStorage.setItem('flat_track_last_order_id', active.id);
-              }
-            }
-          } catch(e) {}
+          activeOrderId = localStorage.getItem('flat_track_last_order_id') ||
+                          sessionStorage.getItem('flat_track_last_order_id') ||
+                          localStorage.getItem('flattrack_last_order_id');
         }
 
         let activeOrder = null;
@@ -365,12 +462,13 @@
 
         const fillWidth = (activeIdx / 3) * 80;
 
+        const esc = window.escapeHtml || (s => String(s ?? ''));
         mainCard.innerHTML = `
           <div style="display:flex; justify-content:space-between; align-items:center; border-bottom:1px solid var(--border-subtle); padding-bottom:1rem; margin-bottom:1.5rem; flex-wrap:wrap; gap:1rem;">
             <div>
-              <span class="pill-badge" style="margin:0; font-size:0.75rem;">LIVE TICKET #${activeOrder.id}</span>
-              <h2 style="font-size:1.8rem; margin-top:0.4rem;">${activeOrder.customerName}</h2>
-              <small style="color:var(--text-muted);">${activeOrder.paymentStatus || 'Paid Online (Stripe)'}</small>
+              <span class="pill-badge" style="margin:0; font-size:0.75rem;">LIVE TICKET #${esc(activeOrder.id)}</span>
+              <h2 style="font-size:1.8rem; margin-top:0.4rem;">${esc(activeOrder.customerName)}</h2>
+              <small style="color:var(--text-muted);">${esc(activeOrder.paymentStatus || 'UNPAID')}</small>
             </div>
             <div style="text-align:right;">
               <div class="mono-num" style="font-size:1.6rem; font-weight:700; color:var(--accent-gold);">$${(activeOrder.total || 0).toFixed(2)}</div>
@@ -408,7 +506,7 @@
           <div style="background:var(--bg-surface); padding:1.25rem; border-radius:12px; border:1px solid var(--border-subtle); margin-bottom:1.5rem;">
             <b style="color:var(--text-primary); font-size:0.95rem;">Itemized Ticket:</b>
             <ul style="list-style:none; margin-top:0.5rem; font-size:0.9rem; color:var(--text-secondary);">
-              ${(activeOrder.items || []).map(i => `<li>• ${i.qty}x <b>${i.name}</b> ${i.customizations ? `(${i.customizations})` : ''} — $${(i.price * i.qty).toFixed(2)}</li>`).join('')}
+              ${(activeOrder.items || []).map(i => `<li>• ${parseInt(i.qty, 10) || 1}x <b>${esc(i.name)}</b> ${i.customizations ? `(${esc(i.customizations)})` : ''} — $${((i.price || 0) * (i.qty || 1)).toFixed(2)}</li>`).join('')}
             </ul>
           </div>
 
@@ -442,7 +540,8 @@
         const badge = document.getElementById('member-status-badge');
 
         if (currentUser) {
-          headline.innerHTML = `Welcome back, <b>${currentUser.name || currentUser.email}</b>!`;
+          const esc = window.escapeHtml || (s => String(s ?? ''));
+          headline.innerHTML = `Welcome back, <b>${esc(currentUser.name || currentUser.email)}</b>!`;
           desc.innerText = `Your customer account is active for 1-tap express checkout and live order pickup tracking.`;
           badge.innerText = `Verified Member ✓`;
           actionsWrap.innerHTML = `

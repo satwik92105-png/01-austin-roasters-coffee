@@ -1,7 +1,14 @@
+import os
+import json
+import time
+import hmac
+import hashlib
 import pytest
 from fastapi.testclient import TestClient
 from main import app, startup_populate
-from auth import _FAILED_ATTEMPTS, _LOCKOUTS
+from auth import clear_all_lockouts, resolve_secret_key
+from database import SessionLocal
+from models import LoginAttemptModel, RateLimitRecordModel
 
 # Ensure database is seeded for tests
 startup_populate()
@@ -9,9 +16,8 @@ startup_populate()
 client = TestClient(app)
 
 def setup_function():
-    # Clear lockout counters before each test to ensure test isolation
-    _FAILED_ATTEMPTS.clear()
-    _LOCKOUTS.clear()
+    # Clear persistent lockout and rate limit records before each test to ensure test isolation
+    clear_all_lockouts()
 
 def test_health_check():
     res = client.get("/api/health")
@@ -126,7 +132,7 @@ def test_mass_assignment_and_server_side_total_recalculation():
         ],
         "subtotal": 0.02,     # Fraudulent subtotal attempt
         "notes": "Fast please",
-        "paidOnline": False
+        "checkoutMethod": "counter"
     }
 
     res = client.post("/api/orders", json=tampered_payload)
@@ -151,7 +157,7 @@ def test_xss_input_sanitization():
             }
         ],
         "notes": "<img src=x onerror=alert(1)> Urgent pickup",
-        "paidOnline": False
+        "checkoutMethod": "counter"
     }
 
     res = client.post("/api/orders", json=xss_payload)
@@ -181,7 +187,7 @@ def test_idempotency_key_duplicate_prevention():
             }
         ],
         "notes": "Testing idempotency",
-        "paidOnline": True
+        "checkoutMethod": "online"
     }
 
     # First request creates order
@@ -198,14 +204,22 @@ def test_idempotency_key_duplicate_prevention():
     assert order1["id"] == order2["id"]
     assert order1["total"] == order2["total"]
 
+def get_admin_token() -> str:
+    login_res = client.post("/api/auth/login", json={
+        "email": "admin@flattrackcoffee.com",
+        "password": "roastmaster123"
+    })
+    return login_res.json()["access_token"]
+
 def test_kds_role_authorization():
     # 1. Unauthenticated status update should fail
     fail_res = client.patch("/api/orders/FT-1234/status?new_status=Brewing")
     assert fail_res.status_code in [401, 403]
 
-    # 2. Update with Admin PIN (POS/KDS hardware terminal) succeeds
-    pin_headers = {"X-Admin-PIN": "1234"}
-    
+    # 2. Admin PIN bypass is rejected
+    pin_res = client.patch("/api/orders/FT-1234/status?new_status=Brewing", headers={"X-Admin-PIN": "1234"})
+    assert pin_res.status_code in [401, 403]
+
     # First create an order
     order_res = client.post("/api/orders", json={
         "customerName": "KDS Tester",
@@ -214,8 +228,12 @@ def test_kds_role_authorization():
     })
     order_id = order_res.json()["id"]
 
-    # Advance status using PIN
-    succ_res = client.patch(f"/api/orders/{order_id}/status?new_status=Brewing", headers=pin_headers)
+    # 3. Advance status using valid JWT Bearer token
+    token = get_admin_token()
+    succ_res = client.patch(
+        f"/api/orders/{order_id}/status?new_status=Brewing",
+        headers={"Authorization": f"Bearer {token}"}
+    )
     assert succ_res.status_code == 200
     assert succ_res.json()["status"] == "Brewing"
 
@@ -224,8 +242,9 @@ def test_audit_logging_and_pagination():
     unauth_res = client.get("/api/audit-logs")
     assert unauth_res.status_code in [401, 403]
 
-    # 2. Admin can read audit logs
-    admin_headers = {"X-Admin-PIN": "1234"}
+    # 2. Admin can read audit logs with valid JWT Bearer token
+    token = get_admin_token()
+    admin_headers = {"Authorization": f"Bearer {token}"}
     logs_res = client.get("/api/audit-logs?page=1&limit=10", headers=admin_headers)
     assert logs_res.status_code == 200
     logs = logs_res.json()
@@ -238,7 +257,8 @@ def test_audit_logging_and_pagination():
     assert "timestamp_utc" in first_log
 
 def test_menu_upsert_and_id_normalization():
-    admin_headers = {"X-Admin-PIN": "1234"}
+    token = get_admin_token()
+    admin_headers = {"Authorization": f"Bearer {token}"}
     
     # 1. Update item #9 using prefixed 'm9' ID
     res = client.put("/api/menu/m9", json={
@@ -274,3 +294,360 @@ def test_menu_upsert_and_id_normalization():
     assert len(menu) >= 10
     ids = [item["id"] for item in menu[:10]]
     assert ids == list(range(1, 11))
+
+def test_pin_bypass_is_completely_rejected():
+    res = client.get("/api/orders", headers={"X-Admin-PIN": "1234"})
+    assert res.status_code == 401
+    
+    res_param = client.get("/api/orders?pin=1234")
+    assert res_param.status_code == 401
+
+def test_unauthenticated_cannot_access_orders_or_reservations_pii():
+    assert client.get("/api/orders").status_code == 401
+    assert client.get("/api/reservations").status_code == 401
+    assert client.get("/api/inquiries").status_code == 401
+    assert client.get("/api/subscribers").status_code == 401
+
+def test_customer_order_tracking_masks_pii():
+    # Create order
+    order_res = client.post("/api/orders", json={
+        "customerName": "Jane Austin",
+        "phone": "(512) 555-8888",
+        "items": [{"name": "Flat Track Classic Cortado", "qty": 1, "price": 5.00}]
+    })
+    assert order_res.status_code == 200
+    order_id = order_res.json()["id"]
+
+    # Unauthenticated lookup (customer tracking)
+    track_res = client.get(f"/api/orders/{order_id}")
+    assert track_res.status_code == 200
+    track_data = track_res.json()
+    assert track_data["customerName"] == "J***"
+    assert "phone" not in track_data
+    assert "customerPhone" not in track_data
+
+    # Authenticated staff lookup gets full details
+    token = get_admin_token()
+    staff_res = client.get(f"/api/orders/{order_id}", headers={"Authorization": f"Bearer {token}"})
+    assert staff_res.status_code == 200
+    staff_data = staff_res.json()
+    assert staff_data["customerName"] == "Jane Austin"
+    assert staff_data["phone"] == "(512) 555-8888"
+
+def test_order_modifier_and_stock_validation():
+    token = get_admin_token()
+    headers = {"Authorization": f"Bearer {token}"}
+
+    # 1. Test out-of-stock item rejects order
+    client.patch("/api/menu/1/stock?in_stock=false", headers=headers)
+    fail_res = client.post("/api/orders", json={
+        "customerName": "Stock Tester",
+        "phone": "(512) 555-0123",
+        "items": [{"id": 1, "name": "Dogspeed Espresso Double", "qty": 1, "price": 4.50}]
+    })
+    assert fail_res.status_code == 400
+    assert "out of stock" in fail_res.json()["detail"].lower()
+    
+    # Restore stock
+    client.patch("/api/menu/1/stock?in_stock=true", headers=headers)
+
+    # 2. Test server-side modifier valuation (+0.75 for Oat Milk)
+    mod_res = client.post("/api/orders", json={
+        "customerName": "Modifier Tester",
+        "phone": "(512) 555-0123",
+        "items": [{
+            "id": 2,
+            "name": "Flat Track Classic Cortado",
+            "qty": 1,
+            "price": 5.00,
+            "customizations": "Oat Milk (+$0.75)"
+        }]
+    })
+    assert mod_res.status_code == 200
+    mod_order = mod_res.json()
+    # Cortado base $5.00 + $0.75 Oat Milk = $5.75
+    assert mod_order["subtotal"] == 5.75
+    assert mod_order["tax"] == 0.47
+    assert mod_order["total"] == 6.22
+
+def test_resend_notification_endpoint():
+    # With valid staff JWT and no RESEND_API_KEY, must honestly report 503 / delivered: False
+    token = get_admin_token()
+    old_key = os.environ.pop("RESEND_API_KEY", None)
+    try:
+        res = client.post(
+            "/api/notifications/send-confirmation",
+            json={
+                "email": "customer@example.com",
+                "subject": "Table Reservation Confirmed",
+                "details": {"Booking Ref": "#RES-101", "Party": "2 Guests"}
+            },
+            headers={"Authorization": f"Bearer {token}"}
+        )
+        assert res.status_code == 503
+        assert res.json().get("delivered") is False
+    finally:
+        if old_key is not None:
+            os.environ["RESEND_API_KEY"] = old_key
+
+
+def test_production_requires_persistent_secret_key():
+    old_env = os.environ.get("ENV")
+    old_vercel = os.environ.get("VERCEL")
+    old_secret = os.environ.get("SECRET_KEY")
+    try:
+        os.environ["ENV"] = "production"
+        os.environ.pop("SECRET_KEY", None)
+        raised_missing = False
+        try:
+            resolve_secret_key()
+        except RuntimeError:
+            raised_missing = True
+        assert raised_missing, "Production must fail startup when SECRET_KEY is missing"
+
+        os.environ["SECRET_KEY"] = "too-short-secret"
+        raised_weak = False
+        try:
+            resolve_secret_key()
+        except RuntimeError:
+            raised_weak = True
+        assert raised_weak, "Production must fail startup when SECRET_KEY < 32 chars"
+
+        os.environ["SECRET_KEY"] = "a" * 64
+        assert resolve_secret_key() == "a" * 64
+    finally:
+        if old_env is None: os.environ.pop("ENV", None)
+        else: os.environ["ENV"] = old_env
+        if old_vercel is None: os.environ.pop("VERCEL", None)
+        else: os.environ["VERCEL"] = old_vercel
+        if old_secret is None: os.environ.pop("SECRET_KEY", None)
+        else: os.environ["SECRET_KEY"] = old_secret
+
+
+def test_revoked_jwt_cannot_be_reused():
+    token = get_admin_token()
+    headers = {"Authorization": f"Bearer {token}"}
+
+    # Valid before logout
+    assert client.get("/api/orders", headers=headers).status_code == 200
+
+    # Logout revokes JTI
+    logout_res = client.post("/api/auth/logout", headers=headers)
+    assert logout_res.status_code == 200
+    assert logout_res.json().get("logged_out") is True
+
+    # Reusing revoked token returns 401
+    reused_res = client.get("/api/orders", headers=headers)
+    assert reused_res.status_code == 401
+    assert "revoked" in reused_res.json().get("detail", "").lower()
+
+
+def test_lockout_persists_across_restart_and_spoofed_xff():
+    target_email = "admin@flattrackcoffee.com"
+    # 5 failed logins rotating spoofed X-Forwarded-For headers
+    for i in range(4):
+        r = client.post(
+            "/api/auth/login",
+            json={"email": target_email, "password": "wrong-password"},
+            headers={"X-Forwarded-For": f"10.0.0.{i + 1}"}
+        )
+        assert r.status_code == 401
+
+    r5 = client.post(
+        "/api/auth/login",
+        json={"email": target_email, "password": "wrong-password"},
+        headers={"X-Forwarded-For": "10.0.0.99"}
+    )
+    assert r5.status_code == 429
+    assert r5.headers.get("Retry-After") == "900"
+
+    # Simulate restart / new TestClient instance + different spoofed XFF header
+    fresh_client = TestClient(app)
+    r6 = fresh_client.post(
+        "/api/auth/login",
+        json={"email": target_email, "password": "roastmaster123"},
+        headers={"X-Forwarded-For": "198.51.100.250"}
+    )
+    assert r6.status_code == 429
+
+    # Verify legitimate user regains access once lockout window expires
+    db = SessionLocal()
+    try:
+        for rec in db.query(LoginAttemptModel).all():
+            rec.locked_until = time.time() - 5
+        db.commit()
+    finally:
+        db.close()
+
+    r_recovered = fresh_client.post(
+        "/api/auth/login",
+        json={"email": target_email, "password": "roastmaster123"}
+    )
+    assert r_recovered.status_code == 200
+    assert "access_token" in r_recovered.json()
+
+
+def test_client_cannot_forge_paid_online():
+    # 1. Sending paidOnline, paid_online, or payment_status in POST /api/orders returns 422
+    for forbidden_field in [{"paidOnline": True}, {"paid_online": True}, {"payment_status": "PAID"}]:
+        payload = {
+            "customerName": "Payment Attacker",
+            "phone": "(512) 555-9999",
+            "items": [{"name": "Flat Track Classic Cortado", "qty": 1, "price": 5.00}],
+            **forbidden_field
+        }
+        res = client.post("/api/orders", json=payload)
+        assert res.status_code == 422, f"Expected 422 for {forbidden_field}, got {res.status_code}"
+
+    # 2. Valid online order initializes strictly as UNPAID
+    online_res = client.post("/api/orders", json={
+        "customerName": "Online Buyer",
+        "phone": "(512) 555-1212",
+        "items": [{"name": "Flat Track Classic Cortado", "qty": 1, "price": 5.00}],
+        "checkoutMethod": "online"
+    })
+    assert online_res.status_code == 200
+    online_order = online_res.json()
+    assert online_order["paymentStatus"] == "UNPAID"
+    assert online_order["paidOnline"] is False
+    assert online_order["status"] == "Awaiting Payment"
+
+    # 3. Valid counter order initializes strictly as PAY_AT_COUNTER
+    counter_res = client.post("/api/orders", json={
+        "customerName": "Counter Buyer",
+        "phone": "(512) 555-1313",
+        "items": [{"name": "Flat Track Classic Cortado", "qty": 1, "price": 5.00}],
+        "checkoutMethod": "counter"
+    })
+    assert counter_res.status_code == 200
+    assert counter_res.json()["paymentStatus"] == "PAY_AT_COUNTER"
+    assert counter_res.json()["paidOnline"] is False
+
+
+def test_stripe_webhook_rejects_invalid_signature():
+    # Create an UNPAID online order first
+    ord_res = client.post("/api/orders", json={
+        "customerName": "Stripe Buyer",
+        "phone": "(512) 555-3434",
+        "items": [{"name": "Flat Track Classic Cortado", "qty": 1, "price": 5.00}],
+        "checkoutMethod": "online"
+    })
+    order_id = ord_res.json()["id"]
+
+    old_wh_secret = os.environ.get("STRIPE_WEBHOOK_SECRET")
+    test_secret = "whsec_test_flattrack_signature_secret_2026"
+    os.environ["STRIPE_WEBHOOK_SECRET"] = test_secret
+    try:
+        event_id = f"evt_test_{uuid.uuid4().hex[:12]}"
+        event_payload = json.dumps({
+            "id": event_id,
+            "type": "checkout.session.completed",
+            "data": {"object": {"metadata": {"order_id": order_id}, "payment_status": "paid"}}
+        }).encode("utf-8")
+
+        # 1. Missing Stripe-Signature returns 400
+        res_missing = client.post("/api/webhooks/stripe", content=event_payload)
+        assert res_missing.status_code in (400, 401)
+        assert client.get(f"/api/orders/{order_id}").json()["paymentStatus"] == "UNPAID"
+
+        # 2. Invalid Stripe-Signature returns 400/401
+        res_invalid = client.post(
+            "/api/webhooks/stripe",
+            content=event_payload,
+            headers={"Stripe-Signature": f"t={int(time.time())},v1=deadbeef0000"}
+        )
+        assert res_invalid.status_code in (400, 401)
+        assert client.get(f"/api/orders/{order_id}").json()["paymentStatus"] == "UNPAID"
+
+        # 3. Valid HMAC-SHA256 Stripe signature transitions order to PAID and deduplicates replays
+        ts = int(time.time())
+        sig = hmac.new(
+            test_secret.encode("utf-8"),
+            f"{ts}.".encode("utf-8") + event_payload,
+            hashlib.sha256
+        ).hexdigest()
+        valid_headers = {"Stripe-Signature": f"t={ts},v1={sig}"}
+
+        res_ok = client.post("/api/webhooks/stripe", content=event_payload, headers=valid_headers)
+        assert res_ok.status_code == 200
+        assert res_ok.json()["deduplicated"] is False
+        assert client.get(f"/api/orders/{order_id}").json()["paymentStatus"] == "PAID"
+
+        # 4. Replay of same event.id is deduplicated
+        res_replay = client.post("/api/webhooks/stripe", content=event_payload, headers=valid_headers)
+        assert res_replay.status_code == 200
+        assert res_replay.json()["deduplicated"] is True
+    finally:
+        if old_wh_secret is None:
+            os.environ.pop("STRIPE_WEBHOOK_SECRET", None)
+        else:
+            os.environ["STRIPE_WEBHOOK_SECRET"] = old_wh_secret
+
+
+def test_email_endpoint_blocks_open_relay_and_honest_failure():
+    # 1. Arbitrary recipient without auth or matching order/reservation is rejected (403)
+    res_relay = client.post("/api/notifications/send-confirmation", json={
+        "email": "arbitrary-victim@example.com",
+        "subject": "Spam Relay Attempt",
+        "details": {"Msg": "Phishing"}
+    })
+    assert res_relay.status_code in (403, 404)
+
+    # 2. Email header injection (\r\n) is rejected with 422
+    res_inj = client.post("/api/notifications/send-confirmation", json={
+        "email": "victim@example.com\r\nBcc:evil@attacker.com",
+        "subject": "Test",
+        "details": {}
+    })
+    assert res_inj.status_code == 422
+
+    # 3. Matching order reference + email passes authorization, and missing RESEND_API_KEY does NOT report delivered: true
+    ord_res = client.post("/api/orders", json={
+        "customerName": "Email Owner",
+        "email": "owner.buyer@example.com",
+        "phone": "(512) 555-7777",
+        "items": [{"name": "Flat Track Classic Cortado", "qty": 1, "price": 5.00}],
+        "checkoutMethod": "counter"
+    })
+    order_id = ord_res.json()["id"]
+
+    old_key = os.environ.pop("RESEND_API_KEY", None)
+    try:
+        res_honest = client.post("/api/notifications/send-confirmation", json={
+            "email": "owner.buyer@example.com",
+            "referenceId": order_id,
+            "subject": "Order Confirmation",
+            "details": {"Order": order_id}
+        })
+        assert res_honest.status_code == 503
+        assert res_honest.json().get("delivered") is False
+
+        # Mismatched email for the same orderId must be rejected 403
+        res_mismatch = client.post("/api/notifications/send-confirmation", json={
+            "email": "wrong-person@example.com",
+            "referenceId": order_id,
+            "subject": "Order Confirmation",
+            "details": {}
+        })
+        assert res_mismatch.status_code == 403
+    finally:
+        if old_key is not None:
+            os.environ["RESEND_API_KEY"] = old_key
+
+
+def test_cors_blocks_disallowed_origin():
+    res_evil = client.options("/api/orders", headers={
+        "Origin": "https://evil.example.com",
+        "Access-Control-Request-Method": "POST"
+    })
+    assert res_evil.headers.get("access-control-allow-origin") is None
+
+    res_evil_get = client.get("/api/menu", headers={"Origin": "https://evil.example.com"})
+    assert res_evil_get.headers.get("access-control-allow-origin") is None
+
+    res_allowed = client.options("/api/orders", headers={
+        "Origin": "https://satwik92105-png.github.io",
+        "Access-Control-Request-Method": "POST"
+    })
+    assert res_allowed.status_code == 200
+    assert res_allowed.headers.get("access-control-allow-origin") == "https://satwik92105-png.github.io"

@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <script>
+    (function(){
+      var b = location.pathname.indexOf('/01-austin-roasters-coffee/') === 0 ? '/01-austin-roasters-coffee/' : '/';
+      document.write('<base href="' + b + '">');
+    })();
+  </script>
+  <title>404 — Page Off Track | Flat Track Coffee Roasters</title>
+  <meta name="description" content="The page you requested could not be found. Return to Flat Track Coffee Roasters home or explore our East Austin espresso and whole-bean menu.">
+  <meta name="robots" content="noindex">
+  <link rel="stylesheet" href="shared/styles.css?v=24.0">
+  <style>
+    .nf-wrap {
+      min-height: 100dvh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 6rem 1.25rem 3rem 1.25rem;
+      background: radial-gradient(circle at 50% 40%, #241811 0%, #0b0908 82%);
+    }
+    .nf-card {
+      max-width: 560px;
+      width: 100%;
+      background: rgba(21, 18, 16, 0.94);
+      border: 1px solid var(--border-gold-subtle);
+      border-radius: 22px;
+      padding: clamp(2rem, 5vw, 3.25rem);
+      text-align: center;
+      box-shadow: 0 24px 64px rgba(0, 0, 0, 0.75);
+    }
+    .nf-code {
+      font-family: var(--font-mono);
+      font-size: clamp(3.5rem, 12vw, 6rem);
+      line-height: 1;
+      font-weight: 700;
+      color: var(--accent-gold);
+      margin-bottom: 0.75rem;
+    }
+  </style>
+</head>
+<body>
+  <a href="#main-content" class="skip-to-content">Skip to main content</a>
+  <header class="header-glass">
+    <div class="header-inner">
+      <a href="tier3/index.html" class="brand-logo"><span class="brand-icon">☕</span><span>FLAT TRACK <span class="font-italic">ROASTERS</span></span></a>
+      <div class="header-actions">
+        <a href="tier3/index.html" class="btn btn-outline-gold btn-sm">Home</a>
+        <a href="tier3/menu.html" class="btn btn-primary btn-sm">Menu</a>
+      </div>
+    </div>
+  </header>
+
+  <main id="main-content" class="nf-wrap">
+    <section class="nf-card">
+      <div class="nf-code">404</div>
+      <span class="pill-badge">OFF THE TRACK</span>
+      <h1 style="font-size:clamp(1.6rem, 3.5vw, 2.2rem); margin:0.75rem 0 0.6rem 0;">That Cup Isn't On The Bar</h1>
+      <p style="color:var(--text-secondary); margin-bottom:1.75rem; line-height:1.6;">
+        The page or roast lot you were looking for may have moved or sold out. Jump back to our East Austin roastery homepage or order fresh espresso &amp; beans ahead.
+      </p>
+      <div style="display:flex; gap:0.85rem; justify-content:center; flex-wrap:wrap;">
+        <a href="tier3/index.html" class="btn btn-outline-gold">Back to Home</a>
+        <a href="tier3/menu.html" class="btn btn-primary">Explore Menu &rarr;</a>
+      </div>
+      <div style="margin-top:2rem; padding-top:1.25rem; border-top:1px solid var(--border-subtle); display:flex; justify-content:center; gap:1.1rem; flex-wrap:wrap; font-size:0.82rem; color:var(--text-muted);">
+        <a href="privacy.html">Privacy</a>
+        <a href="terms.html">Terms</a>
+        <a href="refund-policy.html">Refund Policy</a>
+      </div>
+    </section>
+  </main>
+</body>
+</html>

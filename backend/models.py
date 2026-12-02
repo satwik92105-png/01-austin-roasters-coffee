@@ -23,11 +23,14 @@ class OrderModel(Base):
     id = Column(String(50), primary_key=True, index=True)
     customer_name = Column(String(100), nullable=False)
     phone = Column(String(50), nullable=False, index=True)
+    email = Column(String(120), nullable=True, index=True)
     items_json = Column(Text, nullable=False)
     subtotal = Column(Float, nullable=False)
     tax = Column(Float, nullable=False)
     total = Column(Float, nullable=False)
     status = Column(String(50), default="New Order", index=True)
+    payment_status = Column(String(50), default="PAY_AT_COUNTER", index=True)
+    stripe_session_id = Column(String(120), nullable=True, index=True)
     order_time = Column(DateTime, default=datetime.utcnow, index=True)
     notes = Column(Text, nullable=True)
     is_deleted = Column(Boolean, default=False, index=True)
@@ -99,3 +102,38 @@ class IdempotencyRecordModel(Base):
     status_code = Column(Integer, default=200)
     response_json = Column(Text, nullable=False)
     created_at = Column(DateTime, default=datetime.utcnow, index=True)
+
+class RevokedTokenModel(Base):
+    __tablename__ = "revoked_tokens"
+
+    id = Column(Integer, primary_key=True, index=True)
+    jti = Column(String(100), unique=True, index=True, nullable=False)
+    expires_at = Column(DateTime, nullable=False, index=True)
+    revoked_at = Column(DateTime, default=datetime.utcnow)
+
+class LoginAttemptModel(Base):
+    __tablename__ = "login_attempts"
+
+    id = Column(Integer, primary_key=True, index=True)
+    identifier = Column(String(200), unique=True, index=True, nullable=False)
+    fail_count = Column(Integer, default=0, nullable=False)
+    window_start = Column(Float, nullable=False)
+    locked_until = Column(Float, nullable=True)
+    updated_at = Column(Float, nullable=False)
+
+class RateLimitRecordModel(Base):
+    __tablename__ = "rate_limit_records"
+
+    id = Column(Integer, primary_key=True, index=True)
+    bucket_key = Column(String(200), unique=True, index=True, nullable=False)
+    count = Column(Integer, default=0, nullable=False)
+    window_start = Column(Float, nullable=False)
+    updated_at = Column(Float, nullable=False)
+
+class ProcessedStripeEventModel(Base):
+    __tablename__ = "processed_stripe_events"
+
+    id = Column(Integer, primary_key=True, index=True)
+    event_id = Column(String(150), unique=True, index=True, nullable=False)
+    event_type = Column(String(100), nullable=False)
+    processed_at = Column(DateTime, default=datetime.utcnow)

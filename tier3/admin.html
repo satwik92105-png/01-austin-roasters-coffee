@@ -4,8 +4,8 @@
   <meta charset="UTF-8">
   <meta name="robots" content="noindex, nofollow">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Tier 3 Flagship Operations &amp; Executive BI — Flat Track Roasters</title>
-  <link rel="stylesheet" href="../shared/styles.css?v=22.0">
+  <title>Executive POS & Analytics — Flat Track Coffee Roasters</title>
+  <link rel="stylesheet" href="../shared/styles.css?v=24.0">
   <style>
     body {
       background-color: #0c0a09;
@@ -162,6 +162,20 @@
       text-align: center;
     }
   </style>
+  <!-- SEO & Schema.org -->
+  <meta name="description" content="Internal executive dashboard for order management, revenue, reservations, and menu inventory.">
+  <meta name="robots" content="noindex, nofollow">
+  <link rel="canonical" href="https://satwik92105-png.github.io/01-austin-roasters-coffee/tier3/admin.html">
+  <meta property="og:title" content="Executive POS & Analytics — Flat Track Coffee Roasters">
+  <meta property="og:description" content="Internal executive dashboard for order management, revenue, reservations, and menu inventory.">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://satwik92105-png.github.io/01-austin-roasters-coffee/tier3/admin.html">
+  <meta property="og:image" content="https://images.unsplash.com/photo-1559056199-641a0ac8b55e?w=1200&auto=format&fit=crop&q=80">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Executive POS & Analytics — Flat Track Coffee Roasters">
+  <meta name="twitter:description" content="Internal executive dashboard for order management, revenue, reservations, and menu inventory.">
+  <meta name="twitter:image" content="https://images.unsplash.com/photo-1559056199-641a0ac8b55e?w=1200&auto=format&fit=crop&q=80">
+  <!-- /SEO & Schema.org -->
 </head>
 <body>
 
@@ -179,8 +193,8 @@
           <input type="email" id="login-email" class="form-input" value="admin@flattrackcoffee.com" required>
         </div>
         <div class="form-group" style="text-align: left;">
-          <label class="form-label">Password / PIN</label>
-          <input type="password" id="login-pass" class="form-input" placeholder="Enter PIN (1234 or roastmaster123)" required>
+          <label class="form-label">Manager Password</label>
+          <input type="password" id="login-pass" class="form-input" placeholder="Enter Manager Password" required>
         </div>
         <button type="button" id="admin-login-btn" onclick="if(window.handleAdminLogin) window.handleAdminLogin(event);" class="btn btn-primary btn-lg" style="width: 100%;">
           Authorize &amp; Enter Flagship Console &rarr;
@@ -461,8 +475,8 @@
     </div>
   </div>
 
-  <script src="../shared/api-client.js?v=22.0"></script>
-  <script src="../shared/components.js?v=22.0"></script>
+  <script src="../shared/api-client.js?v=24.0"></script>
+  <script src="../shared/components.js?v=24.0"></script>
   <script>
     document.addEventListener('DOMContentLoaded', () => {
       const loginScreen = document.getElementById('admin-login-screen');
@@ -475,19 +489,34 @@
         showDashboard();
       }
 
-      window.handleAdminLogin = function(e) {
+      window.handleAdminLogin = async function(e) {
         if (e && e.preventDefault) e.preventDefault();
+        const email = (document.getElementById('login-email')?.value || 'admin@flattrackcoffee.com').trim();
         const pass = (document.getElementById('login-pass')?.value || '').trim();
-        if (pass === 'roastmaster123' || pass === '1234') {
-          sessionStorage.setItem('flattrack_admin_auth', 'true');
-          sessionStorage.setItem('flattrack_admin_pin', '1234');
-          showDashboard();
-          showToast("Authorized as Owner / GM (Tier 3 Flagship)", "success");
+        const loginBtn = document.getElementById('admin-login-btn');
+        if (loginBtn) {
+          loginBtn.disabled = true;
+          loginBtn.innerText = "Authenticating...";
+        }
+
+        try {
           if (window.FlatTrackAPI && window.FlatTrackAPI.login) {
-            window.FlatTrackAPI.login("admin@flattrackcoffee.com", pass).catch(() => {});
+            const res = await window.FlatTrackAPI.login(email, pass);
+            if (res && res.success) {
+              sessionStorage.setItem('flattrack_admin_auth', 'true');
+              showDashboard();
+              showToast("Authorized as Owner / GM (Tier 3 Flagship)", "success");
+            } else {
+              showToast(res.message || "Invalid credentials. Access denied.", "error");
+            }
           }
-        } else {
-          showToast("Invalid PIN! Try 1234 or roastmaster123", "error");
+        } catch (err) {
+          showToast("Authentication server unavailable", "error");
+        } finally {
+          if (loginBtn) {
+            loginBtn.disabled = false;
+            loginBtn.innerText = "Authorize & Enter Flagship Console →";
+          }
         }
         return false;
       };
@@ -497,7 +526,10 @@
       }
 
       if (logoutBtn) {
-        logoutBtn.addEventListener('click', () => {
+        logoutBtn.addEventListener('click', async () => {
+          if (window.FlatTrackAPI && window.FlatTrackAPI.logoutAdmin) {
+            await window.FlatTrackAPI.logoutAdmin();
+          }
           sessionStorage.removeItem('flattrack_admin_auth');
           window.location.reload();
         });
@@ -610,42 +642,43 @@
           return;
         }
 
+        const esc = window.escapeHtml || (s => String(s ?? ''));
         wrap.innerHTML = currentOrders.map(order => {
           const st = order.status || 'New Order';
-          const isNew = st === 'New Order' || st === 'New' || st === 'Paid Online';
+          const isNew = st === 'New Order' || st === 'New' || st === 'Paid Online' || st === 'Awaiting Payment';
           const isPrep = st === 'Preparing' || st === 'In Prep';
           const isReady = st === 'Ready for Pickup' || st === 'Ready';
           const isFulfilled = st === 'Fulfilled' || st === 'Picked Up';
           const statusClass = isNew ? 'status-new' : (isPrep ? 'status-prep' : (isReady ? 'status-ready' : 'status-fulfilled'));
-          const itemsList = (order.items || []).map(i => `${i.qty}x ${i.name}${i.customizations ? ` (${i.customizations})` : ''}`).join(', ');
-          const isPaid = Boolean(order.paidOnline || order.status === 'Paid Online' || (order.paymentStatus && order.paymentStatus.includes('Paid')));
+          const itemsList = (order.items || []).map(i => `${parseInt(i.qty, 10) || 1}x ${esc(i.name)}${i.customizations ? ` (${esc(i.customizations)})` : ''}`).join(', ');
+          const isPaid = Boolean(order.paidOnline || order.paymentStatus === 'PAID' || order.status === 'Paid Online');
 
           return `
             <div class="order-card ${statusClass}">
               <div>
                 <div style="display:flex; align-items:center; gap:0.6rem; margin-bottom:0.3rem;">
-                  <b style="font-size:1.15rem; color:var(--text-primary);">#${order.id}</b>
-                  <span class="pill-badge" style="margin:0; font-size:0.75rem;">${order.status}</span>
-                  ${isPaid ? '<span class="status-indicator">💳 PAID ONLINE (Stripe)</span>' : '<span class="status-indicator closed">Pay at Counter</span>'}
+                  <b style="font-size:1.15rem; color:var(--text-primary);">#${esc(order.id)}</b>
+                  <span class="pill-badge" style="margin:0; font-size:0.75rem;">${esc(order.status)}</span>
+                  ${isPaid ? '<span class="status-indicator">💳 PAID ONLINE (Stripe)</span>' : '<span class="status-indicator closed">' + esc(order.paymentStatus || 'Pay at Counter') + '</span>'}
                 </div>
                 <div style="color:var(--text-secondary); font-size:0.92rem; margin-bottom:0.5rem;">
-                  <b>${order.customerName}</b> (${order.customerPhone || order.phone || 'No Phone'}) · <span class="mono-num">$${parseFloat(order.total || 0).toFixed(2)}</span>
+                  <b>${esc(order.customerName)}</b> (${esc(order.customerPhone || order.phone || 'No Phone')}) · <span class="mono-num">$${parseFloat(order.total || 0).toFixed(2)}</span>
                 </div>
                 <div style="font-size:0.9rem; color:var(--text-primary);">
                   ${itemsList}
                 </div>
-                ${order.notes ? `<div style="font-size:0.8rem; color:var(--accent-gold); margin-top:0.3rem;">Note: ${order.notes}</div>` : ''}
+                ${order.notes ? `<div style="font-size:0.8rem; color:var(--accent-gold); margin-top:0.3rem;">Note: ${esc(order.notes)}</div>` : ''}
               </div>
 
               <div style="display:flex; gap:0.6rem; align-items:center;">
                 ${isNew ? `
-                  <button class="btn btn-secondary btn-sm" onclick="updateOrderStatus('${order.id}', 'Preparing')">Accept &amp; Prep &rarr;</button>
+                  <button class="btn btn-secondary btn-sm" onclick="updateOrderStatus('${esc(order.id)}', 'Preparing')">Accept &amp; Prep &rarr;</button>
                 ` : ''}
                 ${isPrep ? `
-                  <button class="btn btn-primary btn-sm" onclick="updateOrderStatus('${order.id}', 'Ready for Pickup')">Mark Ready &check;</button>
+                  <button class="btn btn-primary btn-sm" onclick="updateOrderStatus('${esc(order.id)}', 'Ready for Pickup')">Mark Ready &check;</button>
                 ` : ''}
                 ${isReady ? `
-                  <button class="btn btn-secondary btn-sm" onclick="updateOrderStatus('${order.id}', 'Fulfilled')">Complete Pickup</button>
+                  <button class="btn btn-secondary btn-sm" onclick="updateOrderStatus('${esc(order.id)}', 'Fulfilled')">Complete Pickup</button>
                 ` : ''}
                 ${isFulfilled ? `
                   <span style="font-size:0.85rem; color:var(--status-success); font-weight:600;">✓ Fulfilled</span>
@@ -713,29 +746,30 @@
         const menu = await window.FlatTrackAPI.getMenu();
         const tbody = document.getElementById('crud-menu-tbody');
 
+        const esc = window.escapeHtml || (s => String(s ?? ''));
         tbody.innerHTML = menu.map(item => `
           <tr>
             <td>
               <div style="display:flex; align-items:center; gap:0.75rem;">
-                <img src="${item.image}" style="width:40px; height:40px; border-radius:8px; object-fit:cover;">
+                <img src="${esc(item.image)}" style="width:40px; height:40px; border-radius:8px; object-fit:cover;">
                 <div>
-                  <b>${item.name}</b>
-                  <div style="color:var(--text-muted); font-size:0.75rem;">${item.description ? item.description.slice(0, 45) + '...' : ''}</div>
+                  <b>${esc(item.name)}</b>
+                  <div style="color:var(--text-muted); font-size:0.75rem;">${item.description ? esc(item.description.slice(0, 45)) + '...' : ''}</div>
                 </div>
               </div>
             </td>
-            <td><span class="pill-badge" style="margin:0; font-size:0.75rem;">${item.category}</span></td>
+            <td><span class="pill-badge" style="margin:0; font-size:0.75rem;">${esc(item.category)}</span></td>
             <td class="mono-num">$${parseFloat(item.price).toFixed(2)}</td>
-            <td>${item.badge ? `<span style="color:var(--accent-gold); font-size:0.8rem; font-weight:600;">${item.badge}</span>` : '—'}</td>
+            <td>${item.badge ? `<span style="color:var(--accent-gold); font-size:0.8rem; font-weight:600;">${esc(item.badge)}</span>` : '—'}</td>
             <td>
-              <button class="stock-toggle-btn ${item.inStock ? 'in-stock' : 'sold-out'}" onclick="toggleProductStock('${item.id}')">
+              <button class="stock-toggle-btn ${item.inStock ? 'in-stock' : 'sold-out'}" onclick="toggleProductStock('${esc(item.id)}')">
                 ${item.inStock ? '● In Stock' : '✕ Sold Out'}
               </button>
             </td>
             <td>
               <div style="display:flex; gap:0.4rem;">
-                <button class="btn btn-secondary btn-sm" onclick="editProduct('${item.id}')">Edit</button>
-                <button class="btn btn-outline-gold btn-sm" onclick="deleteProduct('${item.id}')">Delete</button>
+                <button class="btn btn-secondary btn-sm" onclick="editProduct('${esc(item.id)}')">Edit</button>
+                <button class="btn btn-outline-gold btn-sm" onclick="deleteProduct('${esc(item.id)}')">Delete</button>
               </div>
             </td>
           </tr>
@@ -819,21 +853,22 @@
           return;
         }
 
+        const esc = window.escapeHtml || (s => String(s ?? ''));
         tbody.innerHTML = currentReservations.map(r => {
-          const party = r.partySize || r.party_size || 2;
+          const party = parseInt(r.partySize || r.party_size || 2, 10) || 2;
           const rDate = r.date || r.res_date || 'Today';
           const rTime = r.time || r.res_time || '12:00 PM';
           return `
           <tr>
-            <td class="mono-num" style="color:var(--accent-gold); font-weight:600;">${r.id}</td>
-            <td><b>${r.name}</b><br/><small style="color:var(--text-secondary);">${r.email} · ${r.phone}</small></td>
+            <td class="mono-num" style="color:var(--accent-gold); font-weight:600;">${esc(r.id)}</td>
+            <td><b>${esc(r.name)}</b><br/><small style="color:var(--text-secondary);">${esc(r.email)} · ${esc(r.phone)}</small></td>
             <td>${party} Guests</td>
-            <td><b>${rDate}</b><br/>${rTime}</td>
-            <td>${r.notes || '—'}</td>
-            <td><span class="pill-badge" style="margin:0; font-size:0.75rem;">${r.status}</span></td>
+            <td><b>${esc(rDate)}</b><br/>${esc(rTime)}</td>
+            <td>${esc(r.notes) || '—'}</td>
+            <td><span class="pill-badge" style="margin:0; font-size:0.75rem;">${esc(r.status)}</span></td>
             <td>
               ${r.status === 'Confirmed' ? `
-                <button class="btn btn-secondary btn-sm" onclick="updateResStatus('${r.id}', 'Seated')">Seat Guest</button>
+                <button class="btn btn-secondary btn-sm" onclick="updateResStatus('${esc(r.id)}', 'Seated')">Seat Guest</button>
               ` : `
                 <span style="color:var(--status-success); font-weight:600;">✓ Completed</span>
               `}
@@ -877,14 +912,15 @@
           return;
         }
 
+        const esc = window.escapeHtml || (s => String(s ?? ''));
         wrap.innerHTML = inq.map(m => `
           <div style="background:var(--bg-elevated); border:1px solid var(--border-subtle); border-radius:14px; padding:1.4rem; margin-bottom:1rem;">
             <div style="display:flex; justify-content:space-between; margin-bottom:0.4rem;">
-              <b>${m.name} &lt;${m.email}&gt;</b>
-              <small style="color:var(--text-muted);">${m.date || 'Recent'}</small>
+              <b>${esc(m.name)} &lt;${esc(m.email)}&gt;</b>
+              <small style="color:var(--text-muted);">${esc(m.date || 'Recent')}</small>
             </div>
-            <div style="color:var(--accent-gold); font-size:0.85rem; font-weight:600; margin-bottom:0.5rem;">Subject: ${m.subject || 'General Inquiry'}</div>
-            <p style="font-size:0.92rem; color:var(--text-secondary);">${m.message || ''}</p>
+            <div style="color:var(--accent-gold); font-size:0.85rem; font-weight:600; margin-bottom:0.5rem;">Subject: ${esc(m.subject || 'General Inquiry')}</div>
+            <p style="font-size:0.92rem; color:var(--text-secondary);">${esc(m.message || '')}</p>
           </div>
         `).join('');
       }
@@ -907,14 +943,15 @@
               tbody.innerHTML = `<tr><td colspan="6" style="text-align:center; color:var(--text-secondary); padding:2.5rem 1rem;">No administrative audit events recorded yet.</td></tr>`;
               return;
             }
+            const esc = window.escapeHtml || (s => String(s ?? ''));
             tbody.innerHTML = logs.map(l => `
               <tr>
-                <td class="mono-num" style="font-size:0.8rem; color:var(--text-muted);">${l.timestamp || l.timestamp_utc || ''}</td>
-                <td><b>${l.actor || 'system'}</b></td>
-                <td><span class="pill-badge" style="margin:0; font-size:0.75rem;">${l.action}</span></td>
-                <td>${l.resource_type || ''} ${l.resource_id ? `#${l.resource_id}` : ''}</td>
-                <td class="mono-num" style="font-size:0.8rem;">${l.ip_address || '—'}</td>
-                <td style="font-size:0.85rem; color:var(--text-secondary);">${l.details || '—'}</td>
+                <td class="mono-num" style="font-size:0.8rem; color:var(--text-muted);">${esc(l.timestamp || l.timestamp_utc || '')}</td>
+                <td><b>${esc(l.actor || 'system')}</b></td>
+                <td><span class="pill-badge" style="margin:0; font-size:0.75rem;">${esc(l.action)}</span></td>
+                <td>${esc(l.resource_type || '')} ${l.resource_id ? `#${esc(l.resource_id)}` : ''}</td>
+                <td class="mono-num" style="font-size:0.8rem;">${esc(l.ip_address || '—')}</td>
+                <td style="font-size:0.85rem; color:var(--text-secondary);">${esc(l.details || '—')}</td>
               </tr>
             `).join('');
             return;

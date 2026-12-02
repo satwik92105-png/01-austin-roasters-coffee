@@ -5,6 +5,17 @@
 
 (function (window) {
   if (!window) return;
+  function escapeHtml(str) {
+    if (str === null || str === undefined) return '';
+    return String(str)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+  window.escapeHtml = window.escapeHtml || escapeHtml;
+
   // Defensive Safeguard: Suppress all native browser alert/confirm banners in favor of toast / in-modal
   window.alert = function(msg) {
     if (window.showToast) {
@@ -156,10 +167,10 @@
         </button>
 
         <div class="cart-drawer-overlay" id="cart-drawer-overlay"></div>
-        <div class="cart-drawer" id="cart-drawer" data-lenis-prevent>
+        <div class="cart-drawer" id="cart-drawer" role="dialog" aria-modal="true" aria-label="Shopping Cart" data-lenis-prevent>
           <div class="cart-header">
             <h3><span>🛒</span> Your Order</h3>
-            <button class="cart-close-btn" id="cart-close-btn">&times;</button>
+            <button class="cart-close-btn" id="cart-close-btn" type="button" aria-label="Close Cart">&times;</button>
           </div>
           
           <div class="cart-items-wrap" id="cart-items-wrap">
@@ -197,7 +208,7 @@
 
         <!-- Checkout / Pickup Modal -->
         <div class="modal-overlay" id="checkout-modal-overlay" data-lenis-prevent>
-          <div class="modal-card" id="checkout-modal" data-lenis-prevent onclick="event.stopPropagation()" onmousedown="event.stopPropagation()" onpointerdown="event.stopPropagation()">
+          <div class="modal-card" id="checkout-modal" role="dialog" aria-modal="true" aria-labelledby="modal-checkout-heading" data-lenis-prevent onclick="event.stopPropagation()" onmousedown="event.stopPropagation()" onpointerdown="event.stopPropagation()">
             <div class="modal-header" onclick="event.stopPropagation()">
               <h3 id="modal-checkout-heading"><span>☕</span> Complete Pickup Order</h3>
               <button class="modal-close-btn" id="checkout-close-btn" type="button" aria-label="Close Checkout">&times;</button>
@@ -206,19 +217,19 @@
             <div class="modal-body" onclick="event.stopPropagation()" onmousedown="event.stopPropagation()" onpointerdown="event.stopPropagation()">
               <form id="checkout-form" onclick="event.stopPropagation()" onmousedown="event.stopPropagation()" onpointerdown="event.stopPropagation()">
                 <div class="form-group">
-                  <label class="form-label">Full Name *</label>
+                  <label class="form-label" for="cust-name">Full Name *</label>
                   <input type="text" id="cust-name" class="form-input" required placeholder="Your Full Name">
                 </div>
                 <div class="form-group">
-                  <label class="form-label">Phone Number (for pickup SMS) *</label>
+                  <label class="form-label" for="cust-phone">Phone Number (for pickup SMS) *</label>
                   <input type="tel" id="cust-phone" class="form-input" required placeholder="(512) 555-0199">
                 </div>
                 <div class="form-group" id="tier3-email-group" style="display:none;">
-                  <label class="form-label">Email Address (for instant receipt & QR pickup pass) *</label>
+                  <label class="form-label" for="cust-email">Email Address (for instant receipt & QR pickup pass) *</label>
                   <input type="email" id="cust-email" class="form-input" placeholder="you@domain.com">
                 </div>
                 <div class="form-group">
-                  <label class="form-label">Special Barista Notes (Optional)</label>
+                  <label class="form-label" for="cust-notes">Special Barista Notes (Optional)</label>
                   <textarea id="cust-notes" class="form-textarea" rows="2" placeholder="Extra hot, oat milk on side, etc."></textarea>
                 </div>
 
@@ -392,29 +403,31 @@
             items: this.items,
             subtotal: totals.subtotal,
             notes: notes,
-            paidOnline: isTier3
+            checkoutMethod: isTier3 ? "online" : "counter"
           });
+
+          const isSettledPaid = order.paymentStatus === "PAID" || order.paidOnline === true;
 
           // Automatic background email dispatch if email provided
           if (email && window.FlatTrackAPI.sendConfirmationEmail) {
             window.FlatTrackAPI.sendConfirmationEmail(email, `Pickup Order Confirmed · #${order.id} (Flat Track Coffee Roasters)`, {
               "Order Number": `#${order.id}`,
               "Customer Name": name,
-              "Payment Status": isTier3 ? "PAID ONLINE (Stripe)" : "PAY AT COUNTER (Due at Pickup)",
+              "Payment Status": isSettledPaid ? "PAID ONLINE (Stripe)" : (isTier3 ? "UNPAID (Awaiting Payment)" : "PAY AT COUNTER (Due at Pickup)"),
               "Items Ordered": (order.items || []).map(i => `${i.qty}x ${i.name}`).join(', '),
               "Subtotal": `$${totals.subtotal.toFixed(2)}`,
               "Tax (8.25%)": `$${totals.tax.toFixed(2)}`,
               "Total Amount": `$${totals.total.toFixed(2)}`,
               "Estimated Ready Time": "10–12 Minutes",
               "Pickup Location": "1611 E Cesar Chavez St, Austin, TX 78702"
-            });
+            }, order.id);
           }
 
           this.clearCart();
           submitBtn.disabled = false;
           submitBtn.innerText = isTier3 ? "🔒 Pay & Send to Barista →" : "Send Order to Kitchen →";
 
-          showToast(isTier3 ? `Payment Successful! Order #${order.id} paid online. ☕` : `Order #${order.id} sent to kitchen! ☕`, "success", 4000);
+          showToast(isSettledPaid ? `Payment Verified! Order #${order.id} paid online. ☕` : `Order #${order.id} sent to kitchen! ☕`, "success", 4000);
 
           // Store last order ID for live tracking
           localStorage.setItem('flat_track_last_order_id', order.id);
@@ -423,13 +436,13 @@
           const formEl = document.getElementById('checkout-form');
           const successEl = document.getElementById('checkout-success-view');
           const heading = document.getElementById('modal-checkout-heading');
-          if (heading) heading.innerHTML = isTier3 ? '<span>✓</span> Order Confirmed &amp; Paid Online!' : '<span>✓</span> Order Confirmed!';
+          if (heading) heading.innerHTML = isSettledPaid ? '<span>✓</span> Order Confirmed &amp; Paid Online!' : '<span>✓</span> Order Confirmed!';
           if (formEl) formEl.style.display = 'none';
           if (successEl) {
             const titleEl = document.getElementById('success-order-title');
             const payEl = document.getElementById('success-order-payment');
             if (titleEl) titleEl.innerText = `Order #${order.id} Confirmed!`;
-            if (payEl) payEl.innerText = isTier3 ? `Paid Online via Stripe · $${totals.total.toFixed(2)}` : `Total Due at Counter: $${totals.total.toFixed(2)}`;
+            if (payEl) payEl.innerText = isSettledPaid ? `Paid Online via Stripe · $${totals.total.toFixed(2)}` : (isTier3 ? `Awaiting Stripe Confirmation · $${totals.total.toFixed(2)}` : `Total Due at Counter: $${totals.total.toFixed(2)}`);
             successEl.style.display = 'block';
 
             const printBtn = document.getElementById('btn-print-order-receipt');
@@ -628,13 +641,13 @@
         wrap.innerHTML = this.items.map((item, idx) => `
           <div class="cart-item">
             <div class="cart-item-info">
-              <div class="cart-item-title">${item.name}</div>
-              ${item.customizations ? `<div class="cart-item-customizations">${item.customizations}</div>` : ''}
+              <div class="cart-item-title">${escapeHtml(item.name)}</div>
+              ${item.customizations ? `<div class="cart-item-customizations">${escapeHtml(item.customizations)}</div>` : ''}
               <div class="cart-item-price mono-num">$${(item.price * item.qty).toFixed(2)}</div>
             </div>
             <div class="cart-qty-ctrls">
               <button class="cart-qty-btn" onclick="CartManager.updateQty(${idx}, -1)">&minus;</button>
-              <span class="cart-qty-val">${item.qty}</span>
+              <span class="cart-qty-val">${parseInt(item.qty, 10) || 1}</span>
               <button class="cart-qty-btn" onclick="CartManager.updateQty(${idx}, 1)">&plus;</button>
             </div>
           </div>
@@ -665,24 +678,24 @@
       return;
     }
 
-    const isPaidOnline = order.paidOnline || order.status === 'Paid Online';
-    const statusLabel = isPaidOnline ? "PAID ONLINE (Stripe 256-Bit Encrypted)" : "PAY AT COUNTER (Due at Pickup)";
+    const isPaidOnline = order.paymentStatus === 'PAID' || order.paidOnline === true;
+    const statusLabel = isPaidOnline ? "PAID ONLINE (Stripe 256-Bit Encrypted)" : "PAY AT COUNTER / PENDING";
     const statusColor = isPaidOnline ? "#10b981" : "#d97706";
 
     const itemsRows = (order.items || []).map(i => `
       <tr>
-        <td style="padding:8px 0; border-bottom:1px solid #ddd;">${i.qty}x ${i.name} ${i.customizations ? `<br/><small style="color:#666;">${i.customizations}</small>` : ''}</td>
+        <td style="padding:8px 0; border-bottom:1px solid #ddd;">${parseInt(i.qty, 10) || 1}x ${escapeHtml(i.name)} ${i.customizations ? `<br/><small style="color:#666;">${escapeHtml(i.customizations)}</small>` : ''}</td>
         <td style="padding:8px 0; border-bottom:1px solid #ddd; text-align:right; font-family:monospace;">$${(i.price * i.qty).toFixed(2)}</td>
       </tr>
     `).join('');
 
-    const qrUrl = `https://api.qrserver.com/v1/create-qr-code/?size=140x140&data=FLATTRACK-ORDER-${order.id}`;
+    const qrUrl = `https://api.qrserver.com/v1/create-qr-code/?size=140x140&data=FLATTRACK-ORDER-${encodeURIComponent(order.id)}`;
 
     const html = `
       <!DOCTYPE html>
       <html>
       <head>
-        <title>Flat Track Coffee — Tax Receipt #${order.id}</title>
+        <title>Flat Track Coffee — Tax Receipt #${escapeHtml(order.id)}</title>
         <meta charset="utf-8">
         <style>
           body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; padding: 40px; color: #222; max-width: 500px; margin: 0 auto; background:#fff; }
@@ -704,13 +717,13 @@
           <h2>FLAT TRACK COFFEE ROASTERS</h2>
           <p>1611 E Cesar Chavez St, Austin, TX 78702</p>
           <p>Phone: (512) 540-6033 · Tax ID: 74-3298104-TX</p>
-          <div class="status-badge">● ${statusLabel}</div>
+          <div class="status-badge">● ${escapeHtml(statusLabel)}</div>
           <p style="margin-top:6px;"><b>Official Itemized Pickup Tax Invoice</b></p>
         </div>
         <div style="font-size:13px; line-height:1.5;">
-          <p><b>Order Reference:</b> #${order.id}</p>
-          <p><b>Customer:</b> ${order.customerName}</p>
-          <p><b>Contact:</b> ${order.phone} ${order.email ? `· ${order.email}` : ''}</p>
+          <p><b>Order Reference:</b> #${escapeHtml(order.id)}</p>
+          <p><b>Customer:</b> ${escapeHtml(order.customerName)}</p>
+          <p><b>Contact:</b> ${escapeHtml(order.phone)} ${order.email ? `· ${escapeHtml(order.email)}` : ''}</p>
           <p><b>Placed At:</b> ${new Date(order.orderTime || Date.now()).toLocaleString()}</p>
           <p><b>Pickup Window:</b> 10–12 Minutes</p>
         </div>
@@ -1444,16 +1457,116 @@
     }
   }
 
-  // Auto-init on DOMContentLoaded
-  if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', () => {
-      initTier3GoogleAuth();
-      initWhatsAppWidget();
+  // Skeleton Loader Helper while /api/menu fetches
+  window.renderMenuSkeletons = function(container, count = 6) {
+    if (!container) return;
+    let html = '';
+    for (let i = 0; i < count; i++) {
+      html += `
+        <div class="skeleton-card" aria-hidden="true">
+          <div class="skeleton-box"></div>
+          <div class="skeleton-line short"></div>
+          <div class="skeleton-line med"></div>
+          <div class="skeleton-line"></div>
+        </div>`;
+    }
+    container.innerHTML = html;
+  };
+
+  // Global Accessibility Enhancements (Skip link + Escape modal dismissal + Icon button aria-labels)
+  function initAccessibilityEnhancements() {
+    if (!document.querySelector('.skip-to-content')) {
+      const target = document.querySelector('main, [role="main"], #main-content, section');
+      if (target && !target.id) target.id = 'main-content';
+      const skipHref = target ? `#${target.id}` : '#main-content';
+      const skip = document.createElement('a');
+      skip.href = skipHref;
+      skip.className = 'skip-to-content';
+      skip.textContent = 'Skip to main content';
+      document.body.insertBefore(skip, document.body.firstChild);
+    }
+
+    // Ensure common icon-only close buttons have accessible names
+    document.querySelectorAll('.modal-close-btn, .cart-close-btn, #mobile-drawer-close').forEach(btn => {
+      if (!btn.getAttribute('aria-label')) {
+        btn.setAttribute('aria-label', 'Close dialog');
+      }
     });
-  } else {
+
+    if (!window.__ftEscapeBound) {
+      window.__ftEscapeBound = true;
+      document.addEventListener('keydown', (e) => {
+        if (e.key !== 'Escape') return;
+        document.querySelectorAll('.modal-overlay.is-open, .modal-backdrop.is-open').forEach(ov => {
+          ov.classList.remove('is-open');
+        });
+        const drawer = document.getElementById('cart-drawer');
+        const backdrop = document.getElementById('cart-backdrop');
+        if (drawer && drawer.classList.contains('is-open')) {
+          drawer.classList.remove('is-open');
+          if (backdrop) backdrop.classList.remove('is-open');
+        }
+        const navDrawer = document.getElementById('mobile-nav-drawer');
+        const navBackdrop = document.getElementById('mobile-nav-backdrop');
+        if (navDrawer && navDrawer.classList.contains('is-open')) {
+          navDrawer.classList.remove('is-open');
+          if (navBackdrop) navBackdrop.classList.remove('is-open');
+        }
+      });
+    }
+  }
+
+  // Sticky Bottom Mobile Conversion Bar (Tier 2 & Tier 3 Customer Pages <= 768px)
+  function initMobileStickyBar() {
+    const path = (window.location.pathname || '').toLowerCase();
+    if (path.includes('admin') || path.includes('kitchen') || path.includes('owner') || path.includes('privacy') || path.includes('terms') || path.includes('refund') || path.includes('404')) return;
+    const isTier2 = path.includes('/tier2/') || path.includes('tier2');
+    const isTier3 = path.includes('/tier3/') || path.includes('tier3');
+    if (!isTier2 && !isTier3) return;
+    if (document.getElementById('mobile-sticky-bar')) return;
+
+    const menuHref = isTier3 ? (path.endsWith('/tier3/') || path.endsWith('/tier3/index.html') ? 'menu.html' : 'menu.html') : 'menu.html';
+    const bar = document.createElement('nav');
+    bar.id = 'mobile-sticky-bar';
+    bar.className = 'mobile-sticky-bar';
+    bar.setAttribute('aria-label', 'Mobile Quick Actions');
+    const initialCount = (CartManager && Array.isArray(CartManager.items)) ? CartManager.items.reduce((acc, i) => acc + i.qty, 0) : 0;
+
+    bar.innerHTML = `
+      <a href="${menuHref}" class="mobile-sticky-cta" id="mobile-sticky-order-btn">Order Ahead</a>
+      <button type="button" class="mobile-sticky-cart" id="mobile-sticky-cart-btn" aria-label="Open Cart">
+        <span>🛒 Cart (<span data-cart-count>${initialCount}</span>)</span>
+      </button>
+    `;
+    document.body.appendChild(bar);
+    document.body.classList.add('has-mobile-sticky-bar');
+
+    const cartBtn = document.getElementById('mobile-sticky-cart-btn');
+    if (cartBtn) {
+      cartBtn.addEventListener('click', () => {
+        if (window.CartManager && typeof window.CartManager.openDrawer === 'function') {
+          window.CartManager.openDrawer();
+        } else {
+          window.location.href = menuHref;
+        }
+      });
+    }
+  }
+
+  // Auto-init on DOMContentLoaded
+  function bootComponents() {
+    initAccessibilityEnhancements();
     initTier3GoogleAuth();
     initWhatsAppWidget();
+    initMobileStickyBar();
+  }
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', bootComponents);
+  } else {
+    bootComponents();
   }
   window.initTier3GoogleAuth = initTier3GoogleAuth;
   window.initWhatsAppWidget = initWhatsAppWidget;
+  window.initMobileStickyBar = initMobileStickyBar;
 })(typeof window !== 'undefined' ? window : (typeof globalThis !== 'undefined' ? globalThis : this));

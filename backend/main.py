@@ -3,27 +3,35 @@ import random
 import os
 import time
 import html
+import hmac
+import hashlib
 from datetime import datetime, timedelta
 from typing import Optional, Union, List
 
 from fastapi import FastAPI, Depends, HTTPException, status, Request, Response, Query
+from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy.orm import Session
+import jwt
 
 from sqlalchemy import text
 from database import engine, Base, get_db
 from models import (
     MenuItemModel, OrderModel, ReservationModel, InquiryModel,
-    SubscriberModel, UserModel, AuditLogModel, IdempotencyRecordModel
+    SubscriberModel, UserModel, AuditLogModel, IdempotencyRecordModel,
+    RevokedTokenModel, LoginAttemptModel, RateLimitRecordModel, ProcessedStripeEventModel
 )
 from schemas import (
     MenuItemCreate, StockUpdateRequest, MenuItemResponse, OrderCreate, ReservationCreate,
-    InquiryCreate, SubscriberCreate, LoginRequest, TokenResponse, AuditLogResponse
+    InquiryCreate, SubscriberCreate, LoginRequest, TokenResponse, AuditLogResponse,
+    EmailNotificationRequest
 )
 from auth import (
+    SECRET_KEY, ALGORITHM, is_production_env,
     hash_password, verify_password, create_access_token,
-    require_admin, require_staff, get_client_ip,
-    check_login_lockout, record_login_failure, record_login_success
+    require_admin, require_staff, get_client_ip, get_current_user_claims,
+    check_login_lockout, record_login_failure, record_login_success,
+    check_persistent_rate_limit, extract_bearer_or_cookie_token, revoke_token
 )
 
 # Ensure all tables exist
@@ -36,6 +44,9 @@ def run_migrations():
             ("menu_items", "deleted_at", "DATETIME NULL"),
             ("orders", "is_deleted", "BOOLEAN DEFAULT 0"),
             ("orders", "deleted_at", "DATETIME NULL"),
+            ("orders", "email", "VARCHAR(120) NULL"),
+            ("orders", "payment_status", "VARCHAR(50) DEFAULT 'PAY_AT_COUNTER'"),
+            ("orders", "stripe_session_id", "VARCHAR(120) NULL"),
             ("reservations", "is_deleted", "BOOLEAN DEFAULT 0"),
             ("reservations", "deleted_at", "DATETIME NULL"),
         ]:
@@ -58,30 +69,44 @@ app = FastAPI(
     openapi_url="/api/openapi.json"
 )
 
-# CORS Configuration
+# CORS Configuration - Strict Whitelist for Approved Origins
+ALLOWED_ORIGINS_ENV = os.getenv("ALLOWED_ORIGINS")
+if ALLOWED_ORIGINS_ENV:
+    ALLOWED_ORIGINS = [o.strip() for o in ALLOWED_ORIGINS_ENV.split(",") if o.strip()]
+else:
+    ALLOWED_ORIGINS = [
+        "https://satwik92105-png.github.io",
+        "https://01-austin-roasters-coffee.vercel.app",
+        "http://localhost:8000",
+        "http://localhost:3000",
+        "http://localhost:5173",
+        "http://127.0.0.1:8000",
+        "http://127.0.0.1:3000",
+        "http://127.0.0.1:5500"
+    ]
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=ALLOWED_ORIGINS,
     allow_credentials=True,
-    allow_methods=["*"],
+    allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
     allow_headers=["*"],
 )
 
 # --- RATE LIMITING & SECURITY HEADERS MIDDLEWARE ---
 RATE_LIMIT_WINDOW = 60  # seconds
 MAX_REQUESTS_PER_WINDOW = 120
-_IP_REQUEST_TIMESTAMPS = {}
 
 @app.middleware("http")
 async def security_and_rate_limit_middleware(request: Request, call_next):
     client_ip = get_client_ip(request)
-    now = time.time()
-    
-    # Sliding-window rate limit
-    window_start = now - RATE_LIMIT_WINDOW
-    timestamps = [t for t in _IP_REQUEST_TIMESTAMPS.get(client_ip, []) if t > window_start]
-    
-    if len(timestamps) >= MAX_REQUESTS_PER_WINDOW:
+    allowed, remaining = check_persistent_rate_limit(
+        f"global:{client_ip}",
+        MAX_REQUESTS_PER_WINDOW,
+        RATE_LIMIT_WINDOW
+    )
+
+    if not allowed:
         return Response(
             content=json.dumps({"detail": "Rate limit exceeded. Please try again in 1 minute."}),
             status_code=429,
@@ -92,10 +117,6 @@ async def security_and_rate_limit_middleware(request: Request, call_next):
                 "X-RateLimit-Remaining": "0"
             }
         )
-    
-    timestamps.append(now)
-    _IP_REQUEST_TIMESTAMPS[client_ip] = timestamps
-    remaining = max(0, MAX_REQUESTS_PER_WINDOW - len(timestamps))
 
     response = await call_next(request)
 
@@ -122,6 +143,16 @@ def sanitize_str(val: Optional[str]) -> str:
         return ""
     return html.escape(val.strip())
 
+def mask_identifier(val: Optional[str]) -> str:
+    if not val:
+        return "anonymous"
+    s = str(val).strip()
+    if "@" in s:
+        local, dom = s.split("@", 1)
+        masked_local = (local[0] + "***") if len(local) > 1 else "*"
+        return f"{masked_local}@{dom}"
+    return (s[0] + "***") if len(s) > 2 else "***"
+
 def log_audit(
     db: Session,
     actor: str,
@@ -133,7 +164,7 @@ def log_audit(
 ):
     try:
         audit = AuditLogModel(
-            actor=actor,
+            actor=mask_identifier(actor) if "@" in (actor or "") else sanitize_str(actor),
             action=action,
             resource_type=resource_type,
             resource_id=resource_id,
@@ -177,16 +208,20 @@ def store_idempotency(db: Session, key: Optional[str], path: str, response_data:
 def startup_populate():
     db = next(get_db())
     try:
-        # Create default owner if not exists
+        # Seed owner only from env var in production, or local dev password in non-production
         admin = db.query(UserModel).filter(UserModel.email == "admin@flattrackcoffee.com").first()
         if not admin:
-            admin = UserModel(
-                email="admin@flattrackcoffee.com",
-                hashed_password=hash_password("roastmaster123"),
-                role="admin"
-            )
-            db.add(admin)
-            db.commit()
+            initial_pw = os.getenv("ADMIN_INITIAL_PASSWORD")
+            if not initial_pw and not is_production_env():
+                initial_pw = "roastmaster123"
+            if initial_pw:
+                admin = UserModel(
+                    email="admin@flattrackcoffee.com",
+                    hashed_password=hash_password(initial_pw),
+                    role="admin"
+                )
+                db.add(admin)
+                db.commit()
 
         # Seed or sync initial canonical 10-item menu if empty or missing items
         canonical_items = [
@@ -249,21 +284,22 @@ def health_check():
         "database": "connected"
     }
 
-# --- AUTHENTICATION WITH BRUTE-FORCE LOCKOUT & RBAC ---
+# --- AUTHENTICATION WITH PERSISTENT BRUTE-FORCE LOCKOUT, REVOCATION & RBAC ---
 @app.post("/auth/login")
 @app.post("/api/auth/login")
 @app.post("/api/v1/auth/login", response_model=TokenResponse)
 def login(req: LoginRequest, request: Request, response: Response, db: Session = Depends(get_db)):
     client_ip = get_client_ip(request)
-    check_login_lockout(client_ip)
+    normalized_email = req.email.strip().lower()
+    check_login_lockout(normalized_email, client_ip=client_ip, db=db)
 
-    user = db.query(UserModel).filter(UserModel.email == req.email).first()
+    user = db.query(UserModel).filter(UserModel.email == normalized_email).first()
     if not user or not verify_password(req.password, user.hashed_password):
-        record_login_failure(client_ip)
-        log_audit(db, actor=req.email, action="LOGIN_FAILED", resource_type="auth", ip_address=client_ip, details="Failed authentication attempt")
+        log_audit(db, actor=normalized_email, action="LOGIN_FAILED", resource_type="auth", ip_address=client_ip, details="Failed authentication attempt")
+        record_login_failure(normalized_email, client_ip=client_ip, db=db)
         raise HTTPException(status_code=401, detail="Invalid email or password")
 
-    record_login_success(client_ip)
+    record_login_success(normalized_email, client_ip=client_ip, db=db)
     token = create_access_token({"sub": user.email, "role": user.role})
     log_audit(db, actor=user.email, action="LOGIN_SUCCESS", resource_type="auth", ip_address=client_ip, details=f"Role: {user.role}")
 
@@ -278,15 +314,35 @@ def login(req: LoginRequest, request: Request, response: Response, db: Session =
     )
     return {"access_token": token, "token_type": "bearer", "role": user.role}
 
+@app.post("/auth/logout")
+@app.post("/api/auth/logout")
+@app.post("/api/v1/auth/logout")
+def logout(request: Request, response: Response, db: Session = Depends(get_db)):
+    token = extract_bearer_or_cookie_token(request)
+    if token:
+        try:
+            payload = jwt.decode(
+                token,
+                SECRET_KEY,
+                algorithms=[ALGORITHM],
+                options={"require": ["exp", "iat", "jti", "sub", "role"]},
+            )
+            revoke_token(payload["jti"], exp_timestamp=payload.get("exp"), db=db)
+            log_audit(db, actor=payload.get("sub", "user"), action="LOGOUT_REVOKED", resource_type="auth", ip_address=get_client_ip(request), details="Token JTI revoked")
+        except jwt.PyJWTError:
+            pass
+    response.delete_cookie("flattrack_access_token")
+    return {"logged_out": True}
+
 @app.post("/auth/register")
 @app.post("/api/auth/register")
 @app.post("/api/v1/auth/register")
 def register_customer(req: LoginRequest, db: Session = Depends(get_db)):
-    user = db.query(UserModel).filter(UserModel.email == req.email).first()
+    normalized_email = req.email.strip().lower()
+    user = db.query(UserModel).filter(UserModel.email == normalized_email).first()
     if user:
-        token = create_access_token({"sub": user.email, "role": user.role})
-        return {"access_token": token, "token_type": "bearer", "role": user.role, "user": {"email": user.email, "member": True}}
-    new_user = UserModel(email=req.email, hashed_password=hash_password(req.password), role="customer")
+        raise HTTPException(status_code=409, detail="Email is already registered")
+    new_user = UserModel(email=normalized_email, hashed_password=hash_password(req.password), role="customer")
     db.add(new_user)
     db.commit()
     token = create_access_token({"sub": new_user.email, "role": "customer"})
@@ -296,9 +352,11 @@ def register_customer(req: LoginRequest, db: Session = Depends(get_db)):
 @app.post("/api/auth/google")
 @app.post("/api/v1/auth/google")
 def google_oauth(data: dict, db: Session = Depends(get_db)):
-    email = data.get("email", "customer@gmail.com")
-    name = data.get("name", "Austin Member")
+    email = str(data.get("email", "customer@gmail.com")).strip().lower()
+    name = sanitize_str(data.get("name", "Austin Member"))
     user = db.query(UserModel).filter(UserModel.email == email).first()
+    if user and user.role != "customer":
+        raise HTTPException(status_code=403, detail="Staff accounts must authenticate with password credentials")
     if not user:
         user = UserModel(email=email, hashed_password=hash_password("google_oauth_auth_token"), role="customer")
         db.add(user)
@@ -471,9 +529,14 @@ def toggle_stock(item_id: int, request: Request, req: Optional[StockUpdateReques
     return {"id": item.id, "inStock": item.in_stock, "in_stock": item.in_stock}
 
 # --- ORDERS (WITH IDEMPOTENCY, RECALCULATION & PAGINATION) ---
-@app.get("/orders")
-@app.get("/api/orders")
-@app.get("/api/v1/orders")
+ALLOWED_FULFILLMENT_STATUSES = {
+    "New Order", "Brewing", "Preparing", "Ready for Pickup",
+    "Picked Up", "Fulfilled", "Cancelled"
+}
+
+@app.get("/orders", dependencies=[Depends(require_staff)])
+@app.get("/api/orders", dependencies=[Depends(require_staff)])
+@app.get("/api/v1/orders", dependencies=[Depends(require_staff)])
 def get_orders(
     page: int = Query(1, ge=1),
     limit: int = Query(50, ge=1, le=100),
@@ -483,7 +546,8 @@ def get_orders(
     orders = db.query(OrderModel).filter(OrderModel.is_deleted == False).order_by(OrderModel.order_time.desc()).offset(offset).limit(limit).all()
     res = []
     for o in orders:
-        is_paid = (o.status == "Paid Online" or "Paid" in (o.status or ""))
+        p_status = o.payment_status or ("PAID" if o.status == "Paid Online" else "PAY_AT_COUNTER")
+        is_paid = (p_status == "PAID")
         res.append({
             "id": o.id,
             "customerName": o.customer_name,
@@ -495,7 +559,7 @@ def get_orders(
             "total": o.total,
             "status": o.status,
             "paidOnline": is_paid,
-            "paymentStatus": "Paid Online (Stripe)" if is_paid else "Pay at Counter",
+            "paymentStatus": p_status,
             "orderTime": o.order_time.isoformat() if o.order_time else "",
             "pickupEstimate": "10-12 mins",
             "notes": o.notes or ""
@@ -505,26 +569,55 @@ def get_orders(
 @app.get("/orders/{order_id}")
 @app.get("/api/orders/{order_id}")
 @app.get("/api/v1/orders/{order_id}")
-def get_single_order(order_id: str, db: Session = Depends(get_db)):
+def get_single_order(order_id: str, request: Request, db: Session = Depends(get_db)):
     order = db.query(OrderModel).filter(OrderModel.id == order_id, OrderModel.is_deleted == False).first()
     if not order:
         raise HTTPException(status_code=404, detail="Order reference not found")
-    is_paid = (order.status == "Paid Online" or "Paid" in (order.status or ""))
-    return {
-        "id": order.id,
-        "customerName": order.customer_name,
-        "phone": order.phone,
-        "customerPhone": order.phone,
-        "items": json.loads(order.items_json) if order.items_json else [],
-        "subtotal": order.subtotal,
-        "tax": order.tax,
-        "total": order.total,
-        "status": order.status,
-        "paidOnline": is_paid,
-        "paymentStatus": "Paid Online (Stripe)" if is_paid else "Pay at Counter",
-        "orderTime": order.order_time.isoformat() if order.order_time else "",
-        "notes": order.notes or ""
-    }
+    
+    # Check if caller has staff authentication
+    is_staff = False
+    try:
+        claims = get_current_user_claims(request, db=db)
+        if claims.get("role") in ["admin", "barista"]:
+            is_staff = True
+    except Exception:
+        pass
+
+    p_status = order.payment_status or ("PAID" if order.status == "Paid Online" else "PAY_AT_COUNTER")
+    is_paid = (p_status == "PAID")
+    raw_items = json.loads(order.items_json) if order.items_json else []
+
+    if is_staff:
+        # Full order record for authorized staff
+        return {
+            "id": order.id,
+            "customerName": order.customer_name,
+            "phone": order.phone,
+            "customerPhone": order.phone,
+            "items": raw_items,
+            "subtotal": order.subtotal,
+            "tax": order.tax,
+            "total": order.total,
+            "status": order.status,
+            "paidOnline": is_paid,
+            "paymentStatus": p_status,
+            "orderTime": order.order_time.isoformat() if order.order_time else "",
+            "pickupEstimate": "10-12 mins",
+            "notes": order.notes or ""
+        }
+    else:
+        # Sanitized tracking record - protects customer PII against scrapers (BOLA / OWASP API3)
+        masked_name = (order.customer_name[:1] + "***") if len(order.customer_name) > 1 else "Guest"
+        return {
+            "id": order.id,
+            "customerName": masked_name,
+            "items": [{"name": i.get("name"), "qty": i.get("qty")} for i in raw_items],
+            "status": order.status,
+            "paidOnline": is_paid,
+            "paymentStatus": p_status,
+            "orderTime": order.order_time.isoformat() if order.order_time else "",
+            "pickupEstimate": "10-12 mins"
+        }
 
 @app.post("/orders")
 @app.post("/api/orders")
@@ -536,23 +629,57 @@ def place_order(req: OrderCreate, request: Request, db: Session = Depends(get_db
     if cached:
         return cached
 
-    # Pre-load menu items for server-side price recalculation (Mass Assignment protection)
-    menu_catalog = {m.name.lower(): m for m in db.query(MenuItemModel).filter(MenuItemModel.is_deleted == False).all()}
+    if not req.items:
+        raise HTTPException(status_code=400, detail="Order must contain at least one item")
+
+    # Authoritative server-side price & modifier recalculation (Mass Assignment protection)
+    menu_by_id = {m.id: m for m in db.query(MenuItemModel).filter(MenuItemModel.is_deleted == False).all()}
+    menu_by_name = {m.name.lower(): m for m in menu_by_id.values()}
 
     computed_subtotal = 0.0
     sanitized_items = []
     for item in req.items:
+        if item.qty <= 0 or item.qty > 50:
+            raise HTTPException(status_code=400, detail=f"Invalid quantity {item.qty} for item '{item.name}'")
+
         clean_name = sanitize_str(item.name)
-        db_item = menu_catalog.get(clean_name.lower())
-        item_unit_price = db_item.price if db_item else (item.price if item.price > 0 else 5.0)
+        db_item = None
+        if getattr(item, "id", None) is not None and item.id in menu_by_id:
+            db_item = menu_by_id[item.id]
+        elif clean_name.lower() in menu_by_name:
+            db_item = menu_by_name[clean_name.lower()]
+
+        if not db_item:
+            for cat_name, cat_m in menu_by_name.items():
+                if cat_name in clean_name.lower() or clean_name.lower() in cat_name:
+                    db_item = cat_m
+                    break
+
+        if not db_item:
+            raise HTTPException(status_code=400, detail=f"Menu item '{clean_name}' does not exist in catalog")
+
+        if not db_item.in_stock:
+            raise HTTPException(status_code=400, detail=f"Menu item '{db_item.name}' is currently out of stock")
+
+        base_price = float(db_item.price)
+        customizations_str = sanitize_str(item.customizations or "")
         
+        modifier_extra = 0.0
+        c_lower = customizations_str.lower()
+        if "oat milk" in c_lower or "almond milk" in c_lower or "+$0.75" in c_lower or "+ $0.75" in c_lower:
+            modifier_extra += 0.75
+        if "extra shot" in c_lower or "triple shot" in c_lower or "+$1.00" in c_lower or "+ $1.00" in c_lower:
+            modifier_extra += 1.00
+
+        item_unit_price = round(base_price + modifier_extra, 2)
         computed_subtotal += item_unit_price * item.qty
+
         sanitized_items.append({
-            "id": getattr(item, "id", None) or (db_item.id if db_item else None),
-            "name": clean_name,
+            "id": db_item.id,
+            "name": db_item.name,
             "qty": item.qty,
             "price": item_unit_price,
-            "customizations": sanitize_str(item.customizations)
+            "customizations": customizations_str
         })
 
     subtotal = round(computed_subtotal, 2)
@@ -560,19 +687,25 @@ def place_order(req: OrderCreate, request: Request, db: Session = Depends(get_db
     total = round(subtotal + tax, 2)
 
     order_id = f"FT-{random.randint(1000, 9999)}"
-    is_paid = bool(req.paidOnline)
-    status_str = "Paid Online" if is_paid else "New Order"
-    payment_status = "Paid Online (Stripe)" if is_paid else "Pay at Counter"
+    # Payment status is strictly server-initialized (never client-asserted as PAID)
+    if req.checkoutMethod == "online":
+        payment_status = "UNPAID"
+        status_str = "Awaiting Payment"
+    else:
+        payment_status = "PAY_AT_COUNTER"
+        status_str = "New Order"
 
     order = OrderModel(
         id=order_id,
         customer_name=sanitize_str(req.customerName),
         phone=sanitize_str(req.phone or "(512) 540-6033"),
+        email=sanitize_str(req.email) if req.email else None,
         items_json=json.dumps(sanitized_items),
         subtotal=subtotal,
         tax=tax,
         total=total,
         status=status_str,
+        payment_status=payment_status,
         notes=sanitize_str(req.notes or ""),
         is_deleted=False
     )
@@ -580,7 +713,7 @@ def place_order(req: OrderCreate, request: Request, db: Session = Depends(get_db
     db.commit()
     db.refresh(order)
 
-    log_audit(db, actor=order.customer_name, action="PLACE_ORDER", resource_type="order", resource_id=order.id, ip_address=get_client_ip(request), details=f"Total: ${order.total}")
+    log_audit(db, actor=order.customer_name, action="PLACE_ORDER", resource_type="order", resource_id=order.id, ip_address=get_client_ip(request), details=f"Total: ${order.total} ({payment_status})")
 
     result = {
         "id": order.id,
@@ -592,8 +725,8 @@ def place_order(req: OrderCreate, request: Request, db: Session = Depends(get_db
         "tax": order.tax,
         "total": order.total,
         "status": order.status,
-        "paidOnline": is_paid,
-        "paymentStatus": payment_status,
+        "paidOnline": False,
+        "paymentStatus": order.payment_status,
         "orderTime": order.order_time.isoformat() if order.order_time else "",
         "pickupEstimate": "10-12 mins",
         "notes": order.notes,
@@ -607,34 +740,146 @@ def place_order(req: OrderCreate, request: Request, db: Session = Depends(get_db
 @app.patch("/api/orders/{order_id}/status", dependencies=[Depends(require_staff)])
 @app.patch("/api/v1/orders/{order_id}/status", dependencies=[Depends(require_staff)])
 def update_order_status(order_id: str, new_status: str, request: Request, db: Session = Depends(get_db)):
+    clean_status = new_status.strip()
+    if clean_status not in ALLOWED_FULFILLMENT_STATUSES:
+        raise HTTPException(
+            status_code=400,
+            detail="Invalid status transition. Payment status can only be set by verified Stripe webhooks."
+        )
     order = db.query(OrderModel).filter(OrderModel.id == order_id).first()
     if not order:
         raise HTTPException(status_code=404, detail="Order not found")
-    order.status = sanitize_str(new_status)
+    order.status = clean_status
     db.commit()
 
     log_audit(db, actor="staff", action="UPDATE_ORDER_STATUS", resource_type="order", resource_id=order.id, ip_address=get_client_ip(request), details=f"Status: {order.status}")
 
     return {"id": order.id, "status": order.status}
 
-# --- STRIPE PREPAID CHECKOUT ---
+# --- STRIPE CHECKOUT & MANDATORY WEBHOOK SIGNATURE VERIFICATION ---
 @app.post("/checkout/create-session")
 @app.post("/api/checkout/create-session")
 @app.post("/api/v1/checkout/create-session")
-def create_checkout_session(data: dict):
-    order_id = f"FT-{random.randint(1000, 9999)}"
+def create_checkout_session(data: dict, db: Session = Depends(get_db)):
+    stripe_secret = os.getenv("STRIPE_SECRET_KEY", "").strip()
+    if is_production_env() and not stripe_secret:
+        raise HTTPException(
+            status_code=503,
+            detail="Stripe payment processing is not configured in production."
+        )
+
+    order_id = str(data.get("orderId") or f"FT-{random.randint(1000, 9999)}")
+    session_id = f"cs_test_sim_{random.randint(100000, 999999)}"
+    existing_order = db.query(OrderModel).filter(OrderModel.id == order_id).first()
+    if existing_order:
+        existing_order.stripe_session_id = session_id
+        db.commit()
+
     return {
-        "sessionId": f"cs_test_{random.randint(100000, 999999)}",
+        "sessionId": session_id,
         "orderId": order_id,
-        "status": "paid_online",
-        "paymentStatus": "paid",
-        "qrCode": f"FLATTRACK-{order_id}-PREPAID"
+        "status": "unpaid",
+        "paymentStatus": "UNPAID",
+        "is_simulated": True,
+        "qrCode": f"FLATTRACK-{order_id}-SIMULATED"
     }
 
-# --- RESERVATIONS (WITH IDEMPOTENCY & PAGINATION) ---
-@app.get("/reservations")
-@app.get("/api/reservations")
-@app.get("/api/v1/reservations")
+def _verify_stripe_signature(payload_bytes: bytes, sig_header: Optional[str], webhook_secret: str) -> bool:
+    if not sig_header or not webhook_secret:
+        return False
+    timestamp = None
+    v1_signatures = []
+    for part in sig_header.split(","):
+        if "=" in part:
+            k, v = part.split("=", 1)
+            k = k.strip()
+            v = v.strip()
+            if k == "t":
+                timestamp = v
+            elif k == "v1":
+                v1_signatures.append(v)
+
+    if not timestamp or not v1_signatures:
+        return False
+    try:
+        ts_int = int(timestamp)
+    except ValueError:
+        return False
+    if abs(time.time() - ts_int) > 300:
+        return False
+
+    signed_payload = f"{timestamp}.".encode("utf-8") + payload_bytes
+    expected = hmac.new(
+        webhook_secret.encode("utf-8"),
+        signed_payload,
+        hashlib.sha256
+    ).hexdigest()
+
+    return any(hmac.compare_digest(expected, sig) for sig in v1_signatures)
+
+@app.post("/webhooks/stripe")
+@app.post("/api/webhooks/stripe")
+@app.post("/api/v1/webhooks/stripe")
+async def stripe_webhook(request: Request, db: Session = Depends(get_db)):
+    webhook_secret = os.getenv("STRIPE_WEBHOOK_SECRET", "").strip()
+    sig_header = request.headers.get("stripe-signature") or request.headers.get("Stripe-Signature")
+    raw_body = await request.body()
+
+    if not webhook_secret or not sig_header:
+        raise HTTPException(
+            status_code=400,
+            detail="Missing Stripe-Signature header or webhook secret configuration."
+        )
+
+    if not _verify_stripe_signature(raw_body, sig_header, webhook_secret):
+        raise HTTPException(
+            status_code=401,
+            detail="Invalid Stripe webhook signature."
+        )
+
+    try:
+        event = json.loads(raw_body.decode("utf-8"))
+    except Exception:
+        raise HTTPException(status_code=400, detail="Invalid JSON webhook payload.")
+
+    event_id = event.get("id")
+    event_type = event.get("type", "")
+    if not event_id:
+        raise HTTPException(status_code=400, detail="Missing Stripe event id.")
+
+    # Deduplicate processed Stripe events to prevent replay/double processing
+    existing_evt = db.query(ProcessedStripeEventModel).filter(ProcessedStripeEventModel.event_id == event_id).first()
+    if existing_evt:
+        return {"received": True, "deduplicated": True, "event_id": event_id}
+
+    db.add(ProcessedStripeEventModel(event_id=event_id, event_type=event_type))
+
+    if event_type in ("checkout.session.completed", "payment_intent.succeeded"):
+        obj = event.get("data", {}).get("object", {})
+        metadata = obj.get("metadata", {}) or {}
+        order_id = metadata.get("order_id") or obj.get("client_reference_id")
+        if order_id:
+            order = db.query(OrderModel).filter(OrderModel.id == order_id).first()
+            if order:
+                order.payment_status = "PAID"
+                order.status = "Paid Online"
+                log_audit(
+                    db,
+                    actor="stripe_webhook",
+                    action="STRIPE_PAYMENT_VERIFIED",
+                    resource_type="order",
+                    resource_id=order.id,
+                    ip_address=get_client_ip(request),
+                    details=f"Event {event_id} confirmed payment"
+                )
+
+    db.commit()
+    return {"received": True, "deduplicated": False, "event_id": event_id}
+
+# --- RESERVATIONS (WITH IDEMPOTENCY, PAGINATION & RBAC PROTECTION) ---
+@app.get("/reservations", dependencies=[Depends(require_staff)])
+@app.get("/api/reservations", dependencies=[Depends(require_staff)])
+@app.get("/api/v1/reservations", dependencies=[Depends(require_staff)])
 def get_reservations(
     page: int = Query(1, ge=1),
     limit: int = Query(50, ge=1, le=100),
@@ -716,11 +961,11 @@ def update_reservation_status(res_id: str, new_status: str, request: Request, db
 
     return {"id": res.id, "status": res.status}
 
-# --- INQUIRIES & MESSAGES ---
-@app.get("/messages")
-@app.get("/api/messages")
-@app.get("/api/inquiries")
-@app.get("/api/v1/inquiries")
+# --- INQUIRIES & MESSAGES (RBAC PROTECTED) ---
+@app.get("/messages", dependencies=[Depends(require_staff)])
+@app.get("/api/messages", dependencies=[Depends(require_staff)])
+@app.get("/api/inquiries", dependencies=[Depends(require_staff)])
+@app.get("/api/v1/inquiries", dependencies=[Depends(require_staff)])
 def get_inquiries(db: Session = Depends(get_db)):
     items = db.query(InquiryModel).all()
     return [
@@ -751,11 +996,11 @@ def create_inquiry(req: InquiryCreate, request: Request, db: Session = Depends(g
 
     return {"id": inq.id, "saved": True}
 
-# --- SUBSCRIBERS & CATERING ---
-@app.get("/subscriptions")
-@app.get("/api/subscriptions")
-@app.get("/api/subscribers")
-@app.get("/api/v1/subscribers")
+# --- SUBSCRIBERS & CATERING (RBAC PROTECTED) ---
+@app.get("/subscriptions", dependencies=[Depends(require_staff)])
+@app.get("/api/subscriptions", dependencies=[Depends(require_staff)])
+@app.get("/api/subscribers", dependencies=[Depends(require_staff)])
+@app.get("/api/v1/subscribers", dependencies=[Depends(require_staff)])
 def get_subscriptions(db: Session = Depends(get_db)):
     subs = db.query(SubscriberModel).all()
     return [
@@ -793,6 +1038,103 @@ def create_subscriber(req: SubscriberCreate, request: Request, db: Session = Dep
 @app.post("/api/v1/catering")
 def create_catering(data: dict):
     return {"id": f"CAT-{random.randint(100, 999)}", "status": "Inquiry Received", "confirmed": True}
+
+# --- RESEND SECURE NOTIFICATION EMAIL INTEGRATION ---
+def send_notification_email(to_email: str, subject: str, details: dict) -> tuple:
+    clean_email = to_email.replace("\r", "").replace("\n", "").strip()
+    clean_subject = subject.replace("\r", "").replace("\n", "").strip()
+    rows_html = "".join([
+        f"<tr><td style='padding:6px 12px; border:1px solid #e5e7eb; font-weight:600;'>{html.escape(str(k))}</td>"
+        f"<td style='padding:6px 12px; border:1px solid #e5e7eb;'>{html.escape(str(v))}</td></tr>"
+        for k, v in details.items()
+    ])
+    html_content = f"""
+    <div style="font-family: sans-serif; max-width: 600px; margin: 0 auto; padding: 20px; border: 1px solid #e5e7eb; border-radius: 8px;">
+      <h2 style="color: #c9a84c; margin-top: 0;">Flat Track Coffee Roasters</h2>
+      <p style="font-size: 16px; color: #1f2937;">{html.escape(clean_subject)}</p>
+      <table style="width: 100%; border-collapse: collapse; margin: 20px 0;">
+        {rows_html}
+      </table>
+      <p style="font-size: 13px; color: #6b7280; border-top: 1px solid #e5e7eb; padding-top: 12px;">
+        Flat Track Coffee Roasters · 1611 E Cesar Chavez St, Austin, TX 78702 · (512) 540-6033
+      </p>
+    </div>
+    """
+    resend_key = os.getenv("RESEND_API_KEY", "").strip()
+    if not resend_key:
+        return (503, {"delivered": False, "status": "unavailable", "reason": "RESEND_API_KEY not configured"})
+    try:
+        import urllib.request
+        req_http = urllib.request.Request(
+            "https://api.resend.com/emails",
+            data=json.dumps({
+                "from": os.getenv("RESEND_FROM_EMAIL", "Flat Track Roastery <orders@flattrackcoffee.com>"),
+                "to": [clean_email],
+                "subject": clean_subject,
+                "html": html_content
+            }).encode("utf-8"),
+            headers={
+                "Authorization": f"Bearer {resend_key}",
+                "Content-Type": "application/json"
+            },
+            method="POST"
+        )
+        with urllib.request.urlopen(req_http, timeout=5) as resp:
+            return (200, {"delivered": True, "status": "sent", "code": resp.getcode()})
+    except Exception:
+        return (503, {"delivered": False, "status": "error", "reason": "Email delivery service error"})
+
+@app.post("/notifications/send-confirmation")
+@app.post("/api/notifications/send-confirmation")
+def send_confirmation_notification(req: EmailNotificationRequest, request: Request, db: Session = Depends(get_db)):
+    # 1. Authorize caller: must be authenticated staff OR hold a valid order/reservation reference matching req.email
+    is_authorized = False
+    try:
+        claims = get_current_user_claims(request, db=db)
+        if claims.get("role") in ("admin", "barista"):
+            is_authorized = True
+    except Exception:
+        pass
+
+    if not is_authorized:
+        ref = (req.referenceId or "").strip()
+        if not ref:
+            raise HTTPException(
+                status_code=403,
+                detail="Forbidden: Staff authentication or a valid matching order/reservation referenceId is required."
+            )
+        target_email = req.email.strip().lower()
+        matched_record = None
+        if ref.upper().startswith("RES-"):
+            res_rec = db.query(ReservationModel).filter(ReservationModel.id == ref, ReservationModel.is_deleted == False).first()
+            if res_rec and res_rec.email and res_rec.email.strip().lower() == target_email:
+                matched_record = res_rec
+        else:
+            ord_rec = db.query(OrderModel).filter(OrderModel.id == ref, OrderModel.is_deleted == False).first()
+            if ord_rec and ord_rec.email and ord_rec.email.strip().lower() == target_email:
+                matched_record = ord_rec
+
+        if not matched_record:
+            raise HTTPException(
+                status_code=403,
+                detail="Forbidden: Reference ID does not match the specified recipient email."
+            )
+
+    # 2. Strict per-IP and per-recipient rate limiting to prevent email bombing
+    client_ip = get_client_ip(request)
+    ip_ok, _ = check_persistent_rate_limit(f"email_ip:{client_ip}", max_requests=10, window_seconds=900, db=db)
+    rcpt_ok, _ = check_persistent_rate_limit(f"email_rcpt:{req.email.strip().lower()}", max_requests=5, window_seconds=900, db=db)
+    if not ip_ok or not rcpt_ok:
+        raise HTTPException(
+            status_code=429,
+            detail="Email notification rate limit exceeded. Please try again later.",
+            headers={"Retry-After": "900"}
+        )
+
+    status_code, body = send_notification_email(req.email, req.subject, req.details or {})
+    if status_code != 200:
+        return JSONResponse(status_code=status_code, content=body)
+    return body
 
 # --- AUDIT LOGS (ADMIN ONLY, PAGINATED) ---
 @app.get("/audit-logs", dependencies=[Depends(require_admin)], response_model=List[AuditLogResponse])
