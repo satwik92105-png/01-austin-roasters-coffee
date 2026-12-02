@@ -33,27 +33,14 @@
     .menu-tabs-nav {
       display: flex;
       justify-content: center;
-      gap: 0.75rem;
-      flex-wrap: wrap;
+      gap: 1.35rem;
+      overflow-x: auto;
+      flex-wrap: nowrap;
       margin-bottom: 2.5rem;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+      scrollbar-width: none;
     }
-    .menu-tab-btn {
-      padding: 0.6rem 1.2rem;
-      border-radius: 9999px;
-      font-size: 0.88rem;
-      font-weight: 600;
-      color: var(--text-secondary);
-      background: var(--bg-surface);
-      border: 1px solid var(--border-medium);
-      transition: all var(--trans-quick);
-      cursor: pointer;
-    }
-    .menu-tab-btn:hover, .menu-tab-btn.active {
-      background: var(--accent-gold-gradient);
-      color: var(--text-inverse);
-      border-color: transparent;
-      box-shadow: var(--gold-glow);
-    }
+    .menu-tabs-nav::-webkit-scrollbar { display: none; }
     .menu-grid {
       display: grid;
       grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
@@ -242,7 +229,7 @@
   <section class="hero-tier1">
     <div class="container">
       <div class="hero-content">
-        <span class="pill-badge">📍 East Cesar Chavez St · Austin, Texas</span>
+        <span class="eyebrow-label">// East Cesar Chavez St · Austin, Texas</span>
         <h1>Small-Batch Coffee Roasted With <span class="font-italic">East Austin Soul</span></h1>
         <p>
           Dedicated micro-roastery and neighborhood cafe. Direct-trade beans, precision espresso, and house pastries crafted fresh daily on Cesar Chavez.
@@ -260,7 +247,7 @@
     <div class="container">
       <div class="story-layout">
         <div>
-          <span class="pill-badge">🔥 Roasting Philosophy</span>
+          <span class="eyebrow-label">// Roasting Philosophy</span>
           <h2 style="font-size: 2.5rem; margin-bottom: 1.2rem;">Crafted on East Cesar Chavez <span class="font-italic">Since 2012</span></h2>
           <p style="margin-bottom: 1.2rem; font-size: 1.05rem;">
             At Flat Track, we believe great coffee isn't pretentious—it's dialed-in. We source relationship-driven, direct-trade green coffee from smallholder farms in Oaxaca, Yirgacheffe, and Huila.
@@ -295,19 +282,19 @@
   <section class="section" id="menu" style="background: var(--bg-elevated); border-top: 1px solid var(--border-subtle); border-bottom: 1px solid var(--border-subtle);">
     <div class="container">
       <div class="section-header">
-        <span class="pill-badge">☕ In-Store Showcase</span>
+        <span class="eyebrow-label">// IN-STORE SHOWCASE</span>
         <h2>Curated Seasonal Roastery Menu</h2>
         <p>Roasted fresh in East Austin. Prices and seasonal offerings updated regularly.</p>
       </div>
 
       <!-- Menu Category Tabs -->
-      <div class="menu-tabs-nav">
-        <button class="menu-tab-btn active" data-cat="all">✨ All Offerings</button>
-        <button class="menu-tab-btn" data-cat="espresso">☕ Espresso & Classics</button>
-        <button class="menu-tab-btn" data-cat="specialty">✨ House Specialties</button>
-        <button class="menu-tab-btn" data-cat="cold">🧊 Flash Brew & Cold</button>
-        <button class="menu-tab-btn" data-cat="bakery">🥐 Daily Bakery</button>
-        <button class="menu-tab-btn" data-cat="beans">🫘 Whole Bean Bags</button>
+      <div class="menu-tabs-nav menu-tabs">
+        <button class="menu-tab-btn active" data-cat="all">All</button>
+        <button class="menu-tab-btn" data-cat="espresso">Espresso</button>
+        <button class="menu-tab-btn" data-cat="specialty">Specialties</button>
+        <button class="menu-tab-btn" data-cat="cold">Cold Brew</button>
+        <button class="menu-tab-btn" data-cat="bakery">Bakery</button>
+        <button class="menu-tab-btn" data-cat="beans">Whole Beans</button>
       </div>
 
       <!-- Menu Items Grid -->
@@ -328,12 +315,12 @@
   <section class="section" id="reviews" style="background: var(--bg-surface); border-top: 1px solid var(--border-subtle);">
     <div class="container">
       <div class="section-header" style="text-align: center; margin-bottom: 3rem;">
-        <span class="pill-badge">⭐ Google Verified Reviews</span>
+        <span class="eyebrow-label">// Google Verified Reviews</span>
         <h2 style="font-size: 2.3rem; margin-top: 0.5rem; margin-bottom: 0.6rem;">East Austin Community Notes</h2>
         <p style="color: var(--text-secondary); max-width: 600px; margin: 0 auto 1.2rem auto;">
           Real feedback from local Austinites and coffee lovers on Google Maps.
         </p>
-        <div style="display: inline-flex; align-items: center; gap: 0.6rem; background: var(--bg-elevated); padding: 0.5rem 1.2rem; border-radius: 999px; border: 1px solid var(--border-gold-subtle);">
+        <div style="display: inline-flex; align-items: center; gap: 0.6rem; background: var(--bg-elevated); padding: 0.4rem 0.9rem; border-radius: 3px; border: 1px solid rgba(255,255,255,0.12);">
           <span style="color: #f59e0b; font-weight: 700; font-size: 1.1rem;">★ 4.7 / 5.0</span>
           <span style="color: var(--text-muted); font-size: 0.85rem;">· 880+ Google Reviews</span>
         </div>
@@ -393,7 +380,7 @@
     <div class="container">
       <div class="story-layout" style="align-items: flex-start;">
         <div>
-          <span class="pill-badge">📍 Visit The Cafe</span>
+          <span class="eyebrow-label">// Visit The Cafe</span>
           <h2 style="font-size: 2.4rem; margin-bottom: 1.2rem;">East Cesar Chavez Roastery</h2>
           
           <div style="margin-bottom: 1.5rem;">
@@ -438,7 +425,7 @@
   <section class="section" id="contact">
     <div class="container" style="max-width: 700px;">
       <div class="section-header" style="margin-bottom: 2rem;">
-        <span class="pill-badge">✉️ Get In Touch</span>
+        <span class="eyebrow-label">// Get In Touch</span>
         <h2>Drop Us a Line</h2>
         <p>Have questions about wholesale, private events, or our seasonal roasts?</p>
       </div>
@@ -530,7 +517,6 @@
           <div class="product-card">
             <div class="product-image-wrap">
               <img src="${esc(item.image)}" alt="${esc(item.name)}" width="600" height="375" loading="lazy" decoding="async">
-              ${item.badge ? `<span class="card-badge">${esc(item.badge)}</span>` : ''}
             </div>
             <div class="card-body">
               <h3 class="card-title">${esc(item.name)}</h3>

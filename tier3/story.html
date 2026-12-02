@@ -192,7 +192,7 @@
   <!-- Hero -->
   <section class="story-hero">
     <div class="container">
-      <span class="pill-badge">🔥 Roasting in Austin Since 2012</span>
+      <span class="eyebrow-label">// Roasting in Austin Since 2012</span>
       <h1 style="font-size: 3.5rem; margin-bottom: 1rem;">The Soul of <span class="font-italic">East Cesar Chavez</span></h1>
       <p style="max-width: 680px; margin: 0 auto; font-size: 1.15rem; color: var(--text-primary); opacity: 0.9;">
         Built on a passion for vintage motorcycles, small-batch roasting craft, and authentic neighborhood hospitality.
@@ -205,7 +205,7 @@
     <div class="container">
       <div style="display:grid; grid-template-columns: 1fr 1fr; gap:4rem; align-items:center;">
         <div>
-          <span class="pill-badge">🌱 Direct Trade Craft</span>
+          <span class="eyebrow-label">// Direct Trade Craft</span>
           <h2 style="font-size: 2.4rem; margin-bottom: 1.2rem;">From Micro-Lot Harvest to Dialed-In Cup</h2>
           <p style="margin-bottom: 1rem; font-size: 1.05rem;">
             Flat Track started with a simple conviction: coffee should be unpretentious, honest, and roasted to highlight the natural fruit sweetness of the cherry.
@@ -265,33 +265,22 @@
     });
   </script>
 
-  <!-- Lenis + GSAP + Three.js CDNs -->
+  <!-- Lenis + GSAP (Desktop smooth glide, zero skew wobble) -->
   <script src="https://unpkg.com/lenis@1.1.20/dist/lenis.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.5/gsap.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.5/ScrollTrigger.min.js"></script>
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 
   <script>
     document.addEventListener('DOMContentLoaded', () => {
-      if (typeof Lenis !== 'undefined') {
-        const lenis = new Lenis({ lerp: 0.08, wheelMultiplier: 1.0, smoothWheel: true });
+      const isDesktop = window.matchMedia('(min-width: 960px) and (prefers-reduced-motion: no-preference)').matches;
+      if (isDesktop && typeof Lenis !== 'undefined') {
+        const lenis = new Lenis({ lerp: 0.065, wheelMultiplier: 0.85, smoothWheel: true, normalizeWheel: true });
+        window.lenis = lenis;
         if (typeof ScrollTrigger !== 'undefined') {
           lenis.on('scroll', ScrollTrigger.update);
           gsap.ticker.add((time) => { lenis.raf(time * 1000); });
           gsap.ticker.lagSmoothing(0);
         }
-        function clamp(v, min, max) { return Math.min(Math.max(v, min), max); }
-        lenis.on('scroll', ({ velocity }) => {
-          const tiltX = clamp(velocity * 0.18, -8, 8);
-          const skewY = clamp(velocity * 0.08, -4, 4);
-          gsap.to('.craft-card, img', {
-            rotateX: tiltX,
-            skewY: skewY,
-            duration: 0.35,
-            ease: 'power2.out',
-            overwrite: 'auto'
-          });
-        });
       }
     });
   </script>

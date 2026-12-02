@@ -100,16 +100,18 @@
       gap: 2rem;
     }
     .member-status-pill {
-      background: rgba(201, 168, 76, 0.15);
-      border: 1px solid var(--border-gold-bright);
-      padding: 0.6rem 1.4rem;
-      border-radius: 9999px;
+      background: rgba(255, 255, 255, 0.04);
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      padding: 0.35rem 0.75rem;
+      border-radius: 3px;
       font-family: var(--font-mono);
-      font-size: 1.4rem;
+      font-size: 0.8rem;
       font-weight: 700;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
       color: var(--accent-gold);
       text-align: center;
-      min-width: 130px;
+      min-width: 110px;
     }
     .auth-tab-btn {
       flex: 1;
@@ -276,7 +278,7 @@
   <!-- Hero Header -->
   <div class="track-hero">
     <div class="container">
-      <span class="pill-badge">⚡ Real-Time Counter Pipeline</span>
+      <span class="eyebrow-label">// Real-Time Counter Pipeline</span>
       <h1>Live Counter Tracker & <span class="font-italic">Member Status</span></h1>
       <p style="color:var(--text-secondary);">Watch your order status update in real time as our baristas dial in your espresso.</p>
     </div>
@@ -293,7 +295,7 @@
       <!-- Member Account Section -->
       <div class="loyalty-banner" id="loyalty-banner-wrap">
         <div>
-          <span class="pill-badge" style="margin-bottom:0.4rem;">☕ Flat Track Club Member</span>
+          <span class="eyebrow-label">// Flat Track Club Member</span>
           <h3 style="font-size: 1.5rem; margin-bottom: 0.3rem;" id="loyalty-headline">
             Sign In for Express Counter Pickup &amp; Order History
           </h3>
@@ -305,7 +307,7 @@
             <button class="btn btn-outline-gold btn-sm" id="btn-quick-google">Continue with Google G</button>
           </div>
         </div>
-        <div class="member-status-pill" id="member-status-badge" style="font-size:0.9rem; padding:0.5rem 1.1rem; border-radius:9999px;">
+        <div class="member-status-pill" id="member-status-badge">
           Guest
         </div>
       </div>
