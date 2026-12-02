@@ -5,7 +5,19 @@
  */
 
 (function (window) {
-  const API_BASE = window.FLAT_TRACK_API_URL || "https://01-austin-roasters-coffee.vercel.app/api";
+  function escapeHtml(str) {
+    if (str === null || str === undefined) return '';
+    return String(str)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+  window.escapeHtml = window.escapeHtml || escapeHtml;
+
+  const isLocalhost = typeof window !== 'undefined' && (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1');
+  const API_BASE = window.FLAT_TRACK_API_URL || (isLocalhost ? "http://127.0.0.1:8000/api" : "https://01-austin-roasters-coffee.vercel.app/api");
   const CHANNEL_NAME = 'flat_track_live_sync';
   const STORAGE_KEY = 'flattrack_prod_v22';
 
@@ -476,8 +488,9 @@
       const subtotal = Math.round(orderData.subtotal * 100) / 100;
       const tax = Math.round(subtotal * 0.0825 * 100) / 100;
       const total = Math.round((subtotal + tax) * 100) / 100;
-      const isPaid = Boolean(orderData.paidOnline);
-      const statusStr = isPaid ? "Paid Online" : "New Order";
+      const checkoutMethod = orderData.checkoutMethod === "online" ? "online" : "counter";
+      const statusStr = checkoutMethod === "online" ? "Awaiting Payment" : "New Order";
+      const initialPaymentStatus = checkoutMethod === "online" ? "UNPAID" : "PAY_AT_COUNTER";
 
       const cleanItems = (orderData.items || []).map(i => ({
         id: i.id || 1,
@@ -492,13 +505,14 @@
         customerName: orderData.customerName || "Austin Customer",
         phone: orderData.phone || "(512) 540-6033",
         customerPhone: orderData.phone || "(512) 540-6033",
+        email: orderData.email || null,
         items: cleanItems,
         subtotal: subtotal,
         tax: tax,
         total: total,
         status: statusStr,
-        paidOnline: isPaid,
-        paymentStatus: isPaid ? "Paid Online (Stripe)" : "Pay at Counter",
+        paidOnline: false,
+        paymentStatus: initialPaymentStatus,
         orderTime: new Date().toISOString(),
         pickupEstimate: "10-12 mins",
         notes: orderData.notes || ""
@@ -515,6 +529,7 @@
       notifySync('new_order', newOrder);
 
       // Async transmit to FastAPI backend with Idempotency-Key & retry
+      // Note: Payment status is strictly initialized server-side (never client-asserted as PAID)
       const idempotencyKey = generateUUID();
       try {
         const resp = await fetchWithRetry(`${API_BASE}/orders`, {
@@ -527,10 +542,11 @@
           body: JSON.stringify({
             customerName: newOrder.customerName,
             phone: newOrder.phone,
+            email: newOrder.email || undefined,
             items: cleanItems,
             subtotal: newOrder.subtotal,
             notes: newOrder.notes,
-            paidOnline: isPaid
+            checkoutMethod: checkoutMethod
           })
         });
         if (resp && resp.ok) {
@@ -538,8 +554,14 @@
           if (serverOrder.id && serverOrder.id !== newOrder.id) {
             newOrder.id = serverOrder.id;
             state.orders[0].id = serverOrder.id;
-            saveState(state);
           }
+          newOrder.status = serverOrder.status || newOrder.status;
+          newOrder.paymentStatus = serverOrder.paymentStatus || newOrder.paymentStatus;
+          newOrder.paidOnline = Boolean(serverOrder.paidOnline);
+          state.orders[0].status = newOrder.status;
+          state.orders[0].paymentStatus = newOrder.paymentStatus;
+          state.orders[0].paidOnline = newOrder.paidOnline;
+          saveState(state);
           this.isBackendOnline = true;
         }
       } catch (e) {
@@ -642,7 +664,15 @@
             'Idempotency-Key': idempotencyKey,
             'X-Idempotency-Key': idempotencyKey
           },
-          body: JSON.stringify(newRes)
+          body: JSON.stringify({
+            name: newRes.name,
+            email: newRes.email,
+            phone: newRes.phone,
+            partySize: newRes.partySize,
+            date: newRes.date,
+            time: newRes.time,
+            notes: newRes.notes
+          })
         });
         if (resp && resp.ok) {
           const saved = await resp.json();
@@ -664,6 +694,7 @@
       try {
         await fetch(`${API_BASE}/reservations/${id}/status?new_status=${encodeURIComponent(status)}`, {
           method: 'PATCH',
+          headers: this.getAdminHeaders(),
           signal: AbortSignal.timeout(2000)
         });
       } catch (e) {}
@@ -874,21 +905,38 @@
       return { success: true, user: userData };
     },
 
-    logout() {
+    async logout() {
       try {
+        const token = localStorage.getItem('flattrack_customer_token');
+        if (token) {
+          await fetch(`${API_BASE}/auth/logout`, {
+            method: 'POST',
+            headers: { 'Authorization': `Bearer ${token}` },
+            signal: AbortSignal.timeout(2500)
+          }).catch(() => {});
+        }
         localStorage.removeItem('flattrack_customer_session');
         localStorage.removeItem('flat_track_customer_session');
+        localStorage.removeItem('flattrack_customer_token');
       } catch(e){}
       notifySync('auth_change', null);
       window.dispatchEvent(new CustomEvent('flat_track_auth_change', { detail: null }));
       return true;
     },
 
-    logoutAdmin() {
+    async logoutAdmin() {
       try {
+        const token = sessionStorage.getItem('flattrack_admin_token');
+        if (token) {
+          await fetch(`${API_BASE}/auth/logout`, {
+            method: 'POST',
+            headers: { 'Authorization': `Bearer ${token}` },
+            signal: AbortSignal.timeout(2500)
+          }).catch(() => {});
+        }
         sessionStorage.removeItem('flattrack_admin_session');
         sessionStorage.removeItem('flattrack_admin_token');
-        sessionStorage.removeItem('flattrack_admin_pin');
+        sessionStorage.removeItem('flattrack_admin_auth');
       } catch(e){}
       return true;
     },
@@ -913,14 +961,17 @@
     },
 
     // AUTOMATIC BACKGROUND EMAIL CONFIRMATION DISPATCH (SECURE SERVER-SIDE RESEND INTEGRATION)
-    async sendConfirmationEmail(customerEmail, subject, details = {}) {
+    async sendConfirmationEmail(customerEmail, subject, details = {}, referenceId = null) {
       if (!customerEmail || typeof customerEmail !== 'string' || !customerEmail.includes('@')) {
-        return { success: false, reason: 'Invalid or missing email' };
+        return { delivered: false, success: false, reason: 'Invalid or missing email' };
       }
+      const rawRef = referenceId || details["Booking Reference"] || details["Order Number"] || "";
+      const cleanRef = String(rawRef).replace(/^#/, '').trim() || undefined;
       try {
         const payload = {
-          email: customerEmail,
-          subject: subject || "Flat Track Coffee Roasters Confirmation",
+          email: customerEmail.replace(/[\r\n]/g, '').trim(),
+          subject: (subject || "Flat Track Coffee Roasters Confirmation").replace(/[\r\n]/g, '').trim(),
+          referenceId: cleanRef,
           details: {
             "Roastery Location": "1611 E Cesar Chavez St, Austin, TX 78702",
             "Roastery Phone": "(512) 540-6033",
@@ -928,23 +979,27 @@
           }
         };
 
-        // Secure server-side notification dispatch - FormSubmit removed
-        fetch(`${API_BASE}/notifications/send-confirmation`, {
+        const headers = {
+          "Content-Type": "application/json",
+          "Accept": "application/json"
+        };
+        const adminToken = sessionStorage.getItem('flattrack_admin_token');
+        if (adminToken) headers['Authorization'] = `Bearer ${adminToken}`;
+
+        const res = await fetch(`${API_BASE}/notifications/send-confirmation`, {
           method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            "Accept": "application/json"
-          },
+          headers,
           body: JSON.stringify(payload),
           signal: AbortSignal.timeout(6000)
-        }).catch(err => {
-          console.warn("Background notification dispatch notice:", err);
         });
-
-        return { success: true, mode: "server_notification" };
+        const data = await res.json().catch(() => ({}));
+        return {
+          delivered: Boolean(res.ok && data.delivered),
+          success: Boolean(res.ok && data.delivered),
+          reason: data.reason || data.detail || (res.ok ? undefined : `HTTP ${res.status}`)
+        };
       } catch (err) {
-        console.warn("Background notification dispatch caught error:", err);
-        return { success: false, error: err.message };
+        return { delivered: false, success: false, reason: err.message };
       }
     },
 

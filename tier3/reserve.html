@@ -358,7 +358,11 @@
             }
 
             modal.style.display = 'flex';
-            document.getElementById('close-res3-modal').onclick = () => { modal.style.display = 'none'; };
+            modal.classList.add('is-open');
+            document.getElementById('close-res3-modal').onclick = () => {
+              modal.classList.remove('is-open');
+              modal.style.display = 'none';
+            };
             document.getElementById('btn-print-pass3').onclick = () => window.print();
           }
 

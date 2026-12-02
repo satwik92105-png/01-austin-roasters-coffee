@@ -5,6 +5,17 @@
 
 (function (window) {
   if (!window) return;
+  function escapeHtml(str) {
+    if (str === null || str === undefined) return '';
+    return String(str)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+  window.escapeHtml = window.escapeHtml || escapeHtml;
+
   // Defensive Safeguard: Suppress all native browser alert/confirm banners in favor of toast / in-modal
   window.alert = function(msg) {
     if (window.showToast) {
@@ -392,29 +403,31 @@
             items: this.items,
             subtotal: totals.subtotal,
             notes: notes,
-            paidOnline: isTier3
+            checkoutMethod: isTier3 ? "online" : "counter"
           });
+
+          const isSettledPaid = order.paymentStatus === "PAID" || order.paidOnline === true;
 
           // Automatic background email dispatch if email provided
           if (email && window.FlatTrackAPI.sendConfirmationEmail) {
             window.FlatTrackAPI.sendConfirmationEmail(email, `Pickup Order Confirmed · #${order.id} (Flat Track Coffee Roasters)`, {
               "Order Number": `#${order.id}`,
               "Customer Name": name,
-              "Payment Status": isTier3 ? "PAID ONLINE (Stripe)" : "PAY AT COUNTER (Due at Pickup)",
+              "Payment Status": isSettledPaid ? "PAID ONLINE (Stripe)" : (isTier3 ? "UNPAID (Awaiting Payment)" : "PAY AT COUNTER (Due at Pickup)"),
               "Items Ordered": (order.items || []).map(i => `${i.qty}x ${i.name}`).join(', '),
               "Subtotal": `$${totals.subtotal.toFixed(2)}`,
               "Tax (8.25%)": `$${totals.tax.toFixed(2)}`,
               "Total Amount": `$${totals.total.toFixed(2)}`,
               "Estimated Ready Time": "10–12 Minutes",
               "Pickup Location": "1611 E Cesar Chavez St, Austin, TX 78702"
-            });
+            }, order.id);
           }
 
           this.clearCart();
           submitBtn.disabled = false;
           submitBtn.innerText = isTier3 ? "🔒 Pay & Send to Barista →" : "Send Order to Kitchen →";
 
-          showToast(isTier3 ? `Payment Successful! Order #${order.id} paid online. ☕` : `Order #${order.id} sent to kitchen! ☕`, "success", 4000);
+          showToast(isSettledPaid ? `Payment Verified! Order #${order.id} paid online. ☕` : `Order #${order.id} sent to kitchen! ☕`, "success", 4000);
 
           // Store last order ID for live tracking
           localStorage.setItem('flat_track_last_order_id', order.id);
@@ -423,13 +436,13 @@
           const formEl = document.getElementById('checkout-form');
           const successEl = document.getElementById('checkout-success-view');
           const heading = document.getElementById('modal-checkout-heading');
-          if (heading) heading.innerHTML = isTier3 ? '<span>✓</span> Order Confirmed &amp; Paid Online!' : '<span>✓</span> Order Confirmed!';
+          if (heading) heading.innerHTML = isSettledPaid ? '<span>✓</span> Order Confirmed &amp; Paid Online!' : '<span>✓</span> Order Confirmed!';
           if (formEl) formEl.style.display = 'none';
           if (successEl) {
             const titleEl = document.getElementById('success-order-title');
             const payEl = document.getElementById('success-order-payment');
             if (titleEl) titleEl.innerText = `Order #${order.id} Confirmed!`;
-            if (payEl) payEl.innerText = isTier3 ? `Paid Online via Stripe · $${totals.total.toFixed(2)}` : `Total Due at Counter: $${totals.total.toFixed(2)}`;
+            if (payEl) payEl.innerText = isSettledPaid ? `Paid Online via Stripe · $${totals.total.toFixed(2)}` : (isTier3 ? `Awaiting Stripe Confirmation · $${totals.total.toFixed(2)}` : `Total Due at Counter: $${totals.total.toFixed(2)}`);
             successEl.style.display = 'block';
 
             const printBtn = document.getElementById('btn-print-order-receipt');
@@ -628,13 +641,13 @@
         wrap.innerHTML = this.items.map((item, idx) => `
           <div class="cart-item">
             <div class="cart-item-info">
-              <div class="cart-item-title">${item.name}</div>
-              ${item.customizations ? `<div class="cart-item-customizations">${item.customizations}</div>` : ''}
+              <div class="cart-item-title">${escapeHtml(item.name)}</div>
+              ${item.customizations ? `<div class="cart-item-customizations">${escapeHtml(item.customizations)}</div>` : ''}
               <div class="cart-item-price mono-num">$${(item.price * item.qty).toFixed(2)}</div>
             </div>
             <div class="cart-qty-ctrls">
               <button class="cart-qty-btn" onclick="CartManager.updateQty(${idx}, -1)">&minus;</button>
-              <span class="cart-qty-val">${item.qty}</span>
+              <span class="cart-qty-val">${parseInt(item.qty, 10) || 1}</span>
               <button class="cart-qty-btn" onclick="CartManager.updateQty(${idx}, 1)">&plus;</button>
             </div>
           </div>
@@ -665,24 +678,24 @@
       return;
     }
 
-    const isPaidOnline = order.paidOnline || order.status === 'Paid Online';
-    const statusLabel = isPaidOnline ? "PAID ONLINE (Stripe 256-Bit Encrypted)" : "PAY AT COUNTER (Due at Pickup)";
+    const isPaidOnline = order.paymentStatus === 'PAID' || order.paidOnline === true;
+    const statusLabel = isPaidOnline ? "PAID ONLINE (Stripe 256-Bit Encrypted)" : "PAY AT COUNTER / PENDING";
     const statusColor = isPaidOnline ? "#10b981" : "#d97706";
 
     const itemsRows = (order.items || []).map(i => `
       <tr>
-        <td style="padding:8px 0; border-bottom:1px solid #ddd;">${i.qty}x ${i.name} ${i.customizations ? `<br/><small style="color:#666;">${i.customizations}</small>` : ''}</td>
+        <td style="padding:8px 0; border-bottom:1px solid #ddd;">${parseInt(i.qty, 10) || 1}x ${escapeHtml(i.name)} ${i.customizations ? `<br/><small style="color:#666;">${escapeHtml(i.customizations)}</small>` : ''}</td>
         <td style="padding:8px 0; border-bottom:1px solid #ddd; text-align:right; font-family:monospace;">$${(i.price * i.qty).toFixed(2)}</td>
       </tr>
     `).join('');
 
-    const qrUrl = `https://api.qrserver.com/v1/create-qr-code/?size=140x140&data=FLATTRACK-ORDER-${order.id}`;
+    const qrUrl = `https://api.qrserver.com/v1/create-qr-code/?size=140x140&data=FLATTRACK-ORDER-${encodeURIComponent(order.id)}`;
 
     const html = `
       <!DOCTYPE html>
       <html>
       <head>
-        <title>Flat Track Coffee — Tax Receipt #${order.id}</title>
+        <title>Flat Track Coffee — Tax Receipt #${escapeHtml(order.id)}</title>
         <meta charset="utf-8">
         <style>
           body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; padding: 40px; color: #222; max-width: 500px; margin: 0 auto; background:#fff; }
@@ -704,13 +717,13 @@
           <h2>FLAT TRACK COFFEE ROASTERS</h2>
           <p>1611 E Cesar Chavez St, Austin, TX 78702</p>
           <p>Phone: (512) 540-6033 · Tax ID: 74-3298104-TX</p>
-          <div class="status-badge">● ${statusLabel}</div>
+          <div class="status-badge">● ${escapeHtml(statusLabel)}</div>
           <p style="margin-top:6px;"><b>Official Itemized Pickup Tax Invoice</b></p>
         </div>
         <div style="font-size:13px; line-height:1.5;">
-          <p><b>Order Reference:</b> #${order.id}</p>
-          <p><b>Customer:</b> ${order.customerName}</p>
-          <p><b>Contact:</b> ${order.phone} ${order.email ? `· ${order.email}` : ''}</p>
+          <p><b>Order Reference:</b> #${escapeHtml(order.id)}</p>
+          <p><b>Customer:</b> ${escapeHtml(order.customerName)}</p>
+          <p><b>Contact:</b> ${escapeHtml(order.phone)} ${order.email ? `· ${escapeHtml(order.email)}` : ''}</p>
           <p><b>Placed At:</b> ${new Date(order.orderTime || Date.now()).toLocaleString()}</p>
           <p><b>Pickup Window:</b> 10–12 Minutes</p>
         </div>

@@ -20,7 +20,14 @@ from test_security import (
     test_unauthenticated_cannot_access_orders_or_reservations_pii,
     test_customer_order_tracking_masks_pii,
     test_order_modifier_and_stock_validation,
-    test_resend_notification_endpoint
+    test_resend_notification_endpoint,
+    test_production_requires_persistent_secret_key,
+    test_revoked_jwt_cannot_be_reused,
+    test_lockout_persists_across_restart_and_spoofed_xff,
+    test_client_cannot_forge_paid_online,
+    test_stripe_webhook_rejects_invalid_signature,
+    test_email_endpoint_blocks_open_relay_and_honest_failure,
+    test_cors_blocks_disallowed_origin
 )
 
 tests = [
@@ -39,7 +46,14 @@ tests = [
     ("test_unauthenticated_cannot_access_orders_or_reservations_pii", test_unauthenticated_cannot_access_orders_or_reservations_pii),
     ("test_customer_order_tracking_masks_pii", test_customer_order_tracking_masks_pii),
     ("test_order_modifier_and_stock_validation", test_order_modifier_and_stock_validation),
-    ("test_resend_notification_endpoint", test_resend_notification_endpoint)
+    ("test_resend_notification_endpoint", test_resend_notification_endpoint),
+    ("test_production_requires_persistent_secret_key", test_production_requires_persistent_secret_key),
+    ("test_revoked_jwt_cannot_be_reused", test_revoked_jwt_cannot_be_reused),
+    ("test_lockout_persists_across_restart_and_spoofed_xff", test_lockout_persists_across_restart_and_spoofed_xff),
+    ("test_client_cannot_forge_paid_online", test_client_cannot_forge_paid_online),
+    ("test_stripe_webhook_rejects_invalid_signature", test_stripe_webhook_rejects_invalid_signature),
+    ("test_email_endpoint_blocks_open_relay_and_honest_failure", test_email_endpoint_blocks_open_relay_and_honest_failure),
+    ("test_cors_blocks_disallowed_origin", test_cors_blocks_disallowed_origin)
 ]
 
 print("=== RUNNING FASTAPI SECURITY & ROLE VERIFICATION TESTS ===")

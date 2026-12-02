@@ -509,6 +509,7 @@
           return;
         }
 
+        const esc = window.escapeHtml || (s => String(s ?? ''));
         grid.innerHTML = items.map((item, idx) => `
           <div class="product-card reveal-on-scroll is-visible">
             ${!item.inStock ? `
@@ -517,14 +518,14 @@
               </div>
             ` : ''}
             <div class="product-image-wrap">
-              <img src="${item.image}" alt="${item.name}" loading="lazy">
-              ${item.badge ? `<span class="card-badge">${item.badge}</span>` : ''}
+              <img src="${esc(item.image)}" alt="${esc(item.name)}" loading="lazy">
+              ${item.badge ? `<span class="card-badge">${esc(item.badge)}</span>` : ''}
             </div>
             <div class="card-body">
               <div style="margin-bottom:0.4rem;">
-                <h3 class="card-title">${item.name}</h3>
+                <h3 class="card-title">${esc(item.name)}</h3>
               </div>
-              <p class="card-desc">${item.description}</p>
+              <p class="card-desc">${esc(item.description)}</p>
               ${item.category === 'coffee' || item.category === 'espresso' || item.category === 'single-origin' || item.category === 'specialty' || (item.name && (item.name.toLowerCase().includes('latte') || item.name.toLowerCase().includes('cold brew') || item.name.toLowerCase().includes('roast') || item.name.toLowerCase().includes('espresso') || item.name.toLowerCase().includes('pour over'))) ? `
                 <div style="display:flex; justify-content:space-between; margin:0.5rem 0 0.75rem 0; font-size:0.72rem; background:rgba(201,168,76,0.06); padding:0.35rem 0.5rem; border-radius:6px; border:1px solid rgba(201,168,76,0.15);">
                   <span style="color:var(--text-muted);">Acidity: <b style="color:var(--accent-gold);">●●●○</b></span>
@@ -533,9 +534,9 @@
                 </div>
               ` : ''}
               <div class="card-footer">
-                <span class="card-price mono-num">$${item.price.toFixed(2)}</span>
+                <span class="card-price mono-num">$${Number(item.price || 0).toFixed(2)}</span>
                 ${item.inStock ? `
-                  <button class="btn btn-primary btn-sm" onclick="handleItemOrderClick('${item.id}')">
+                  <button class="btn btn-primary btn-sm" onclick="handleItemOrderClick('${esc(item.id)}')">
                     ${item.customizable ? 'Customize &plus;' : 'Add &plus;'}
                   </button>
                 ` : `
@@ -597,8 +598,8 @@
         const shots = document.getElementById('custom-shots').value;
 
         let extraCost = 0;
-        if (milk.includes('+$0.75')) extraCost += 0.75;
-        if (shots.includes('+$1.00')) extraCost += 1.00;
+        if (milk.includes('+$0.75') || milk.includes('+ $0.75')) extraCost += 0.75;
+        if (shots.includes('+$1.00') || shots.includes('+ $1.00')) extraCost += 1.00;
 
         const customizedItem = {
           id: activeCustomItem.id,

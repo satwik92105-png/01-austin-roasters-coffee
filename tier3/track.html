@@ -358,12 +358,13 @@
 
         const fillWidth = (activeIdx / 3) * 80;
 
+        const esc = window.escapeHtml || (s => String(s ?? ''));
         mainCard.innerHTML = `
           <div style="display:flex; justify-content:space-between; align-items:center; border-bottom:1px solid var(--border-subtle); padding-bottom:1rem; margin-bottom:1.5rem; flex-wrap:wrap; gap:1rem;">
             <div>
-              <span class="pill-badge" style="margin:0; font-size:0.75rem;">LIVE TICKET #${activeOrder.id}</span>
-              <h2 style="font-size:1.8rem; margin-top:0.4rem;">${activeOrder.customerName}</h2>
-              <small style="color:var(--text-muted);">${activeOrder.paymentStatus || 'Paid Online (Stripe)'}</small>
+              <span class="pill-badge" style="margin:0; font-size:0.75rem;">LIVE TICKET #${esc(activeOrder.id)}</span>
+              <h2 style="font-size:1.8rem; margin-top:0.4rem;">${esc(activeOrder.customerName)}</h2>
+              <small style="color:var(--text-muted);">${esc(activeOrder.paymentStatus || 'UNPAID')}</small>
             </div>
             <div style="text-align:right;">
               <div class="mono-num" style="font-size:1.6rem; font-weight:700; color:var(--accent-gold);">$${(activeOrder.total || 0).toFixed(2)}</div>
@@ -401,7 +402,7 @@
           <div style="background:var(--bg-surface); padding:1.25rem; border-radius:12px; border:1px solid var(--border-subtle); margin-bottom:1.5rem;">
             <b style="color:var(--text-primary); font-size:0.95rem;">Itemized Ticket:</b>
             <ul style="list-style:none; margin-top:0.5rem; font-size:0.9rem; color:var(--text-secondary);">
-              ${(activeOrder.items || []).map(i => `<li>• ${i.qty}x <b>${i.name}</b> ${i.customizations ? `(${i.customizations})` : ''} — $${(i.price * i.qty).toFixed(2)}</li>`).join('')}
+              ${(activeOrder.items || []).map(i => `<li>• ${parseInt(i.qty, 10) || 1}x <b>${esc(i.name)}</b> ${i.customizations ? `(${esc(i.customizations)})` : ''} — $${((i.price || 0) * (i.qty || 1)).toFixed(2)}</li>`).join('')}
             </ul>
           </div>
 
@@ -435,7 +436,8 @@
         const badge = document.getElementById('member-status-badge');
 
         if (currentUser) {
-          headline.innerHTML = `Welcome back, <b>${currentUser.name || currentUser.email}</b>!`;
+          const esc = window.escapeHtml || (s => String(s ?? ''));
+          headline.innerHTML = `Welcome back, <b>${esc(currentUser.name || currentUser.email)}</b>!`;
           desc.innerText = `Your customer account is active for 1-tap express checkout and live order pickup tracking.`;
           badge.innerText = `Verified Member ✓`;
           actionsWrap.innerHTML = `
