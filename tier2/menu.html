@@ -50,13 +50,15 @@
       z-index: 2;
     }
     .sold-out-badge {
-      background: #ef4444;
-      color: white;
-      font-weight: 700;
-      font-size: 0.85rem;
-      padding: 0.4rem 1rem;
-      border-radius: 9999px;
-      letter-spacing: 0.05em;
+      background: rgba(239, 68, 68, 0.92);
+      color: #ffffff;
+      font-family: var(--font-mono), 'JetBrains Mono', monospace;
+      font-weight: 600;
+      font-size: 0.72rem;
+      padding: 0.25rem 0.65rem;
+      border-radius: 3px;
+      border: 1px solid rgba(255, 255, 255, 0.2);
+      letter-spacing: 0.1em;
       text-transform: uppercase;
     }
   </style>
@@ -197,7 +199,7 @@
   <!-- Menu Header -->
   <div class="menu-header-bar">
     <div class="container">
-      <span class="pill-badge">⚡ 10-Min Counter Pickup</span>
+      <span class="eyebrow-label">// 10-MIN COUNTER PICKUP</span>
       <h1>Order Ahead from the <span class="font-italic">Roastery</span></h1>
       <p>Zero aggregator fees. Real-time kitchen dispatch. Pickup at 1611 E Cesar Chavez St.</p>
     </div>
@@ -208,14 +210,14 @@
     <div class="container">
       <!-- Search & Category Filters -->
       <div class="menu-controls-row">
-        <div style="display:flex; gap:0.5rem; flex-wrap:wrap;">
-          <button class="btn btn-secondary btn-sm active" data-cat="all">All</button>
-          <button class="btn btn-secondary btn-sm" data-cat="espresso">☕ Espresso</button>
-          <button class="btn btn-secondary btn-sm" data-cat="specialty">✨ Specialties</button>
-          <button class="btn btn-secondary btn-sm" data-cat="pourover">🫗 Pour-Over</button>
-          <button class="btn btn-secondary btn-sm" data-cat="cold">🧊 Cold Brew</button>
-          <button class="btn btn-secondary btn-sm" data-cat="bakery">🥐 Bakery</button>
-          <button class="btn btn-secondary btn-sm" data-cat="beans">🫘 Beans (12oz)</button>
+        <div class="menu-filter-bar category-filter-bar">
+          <button class="menu-filter-tab active" data-cat="all">All</button>
+          <button class="menu-filter-tab" data-cat="espresso">Espresso</button>
+          <button class="menu-filter-tab" data-cat="specialty">Specialties</button>
+          <button class="menu-filter-tab" data-cat="pourover">Pour-Over</button>
+          <button class="menu-filter-tab" data-cat="cold">Cold Brew</button>
+          <button class="menu-filter-tab" data-cat="bakery">Bakery</button>
+          <button class="menu-filter-tab" data-cat="beans">Whole Beans</button>
         </div>
 
         <div class="search-box">
@@ -230,7 +232,6 @@
         <div class="product-card" data-category="espresso">
           <div class="product-image-wrap">
             <img src="https://images.unsplash.com/photo-1514432324607-a09d9b4aefdd?w=600&auto=format&fit=crop&q=80" alt="Dogspeed Espresso Double" loading="lazy" decoding="async" width="600" height="375">
-            <span class="card-badge">Roaster's Pick</span>
           </div>
           <div class="card-body">
             <h3 class="card-title">Dogspeed Espresso Double</h3>
@@ -247,7 +248,6 @@
         <div class="product-card" data-category="espresso">
           <div class="product-image-wrap">
             <img src="https://images.unsplash.com/photo-1534778101976-62847782c213?w=600&auto=format&fit=crop&q=80" alt="Flat Track Classic Cortado" loading="lazy" decoding="async" width="600" height="375">
-            <span class="card-badge">Local Favorite</span>
           </div>
           <div class="card-body">
             <h3 class="card-title">Flat Track Classic Cortado</h3>
@@ -264,7 +264,6 @@
         <div class="product-card" data-category="specialty">
           <div class="product-image-wrap">
             <img src="https://images.unsplash.com/photo-1541167760496-1628856ab772?w=600&auto=format&fit=crop&q=80" alt="Bourbon Smoked Vanilla Latte" loading="lazy" decoding="async" width="600" height="375">
-            <span class="card-badge">Seasonal Release</span>
           </div>
           <div class="card-body">
             <h3 class="card-title">Bourbon Smoked Vanilla Latte</h3>
@@ -281,7 +280,6 @@
         <div class="product-card" data-category="pourover">
           <div class="product-image-wrap">
             <img src="https://images.unsplash.com/photo-1495474472287-4d71bcdd2085?w=600&auto=format&fit=crop&q=80" alt="Single-Origin Ethiopian Pour-Over" loading="lazy" decoding="async" width="600" height="375">
-            <span class="card-badge">Micro-Lot</span>
           </div>
           <div class="card-body">
             <h3 class="card-title">Single-Origin Ethiopian Pour-Over</h3>
@@ -298,7 +296,6 @@
         <div class="product-card" data-category="cold">
           <div class="product-image-wrap">
             <img src="https://images.unsplash.com/photo-1517701604599-bb29b565090c?w=600&auto=format&fit=crop&q=80" alt="East Austin Flash Brew Iced" loading="lazy" decoding="async" width="600" height="375">
-            <span class="card-badge">Summer Essential</span>
           </div>
           <div class="card-body">
             <h3 class="card-title">East Austin Flash Brew Iced</h3>
@@ -315,7 +312,6 @@
         <div class="product-card" data-category="cold">
           <div class="product-image-wrap">
             <img src="https://images.unsplash.com/photo-1461023058943-07fcbe16d735?w=600&auto=format&fit=crop&q=80" alt="Slow-Steeped Cold Brew Float" loading="lazy" decoding="async" width="600" height="375">
-            <span class="card-badge">Indulgent</span>
           </div>
           <div class="card-body">
             <h3 class="card-title">Slow-Steeped Cold Brew Float</h3>
@@ -332,7 +328,6 @@
         <div class="product-card" data-category="bakery">
           <div class="product-image-wrap">
             <img src="https://images.unsplash.com/photo-1555507036-ab1f4038808a?w=600&auto=format&fit=crop&q=80" alt="Artisan Butter Croissant" loading="lazy" decoding="async" width="600" height="375">
-            <span class="card-badge">Fresh Daily</span>
           </div>
           <div class="card-body">
             <h3 class="card-title">Artisan Butter Croissant</h3>
@@ -349,7 +344,6 @@
         <div class="product-card" data-category="bakery">
           <div class="product-image-wrap">
             <img src="https://images.unsplash.com/photo-1509440159596-0249088772ff?w=600&auto=format&fit=crop&q=80" alt="Rosemary & Gruyère Savory Scone" loading="lazy" decoding="async" width="600" height="375">
-            <span class="card-badge">Baker's Choice</span>
           </div>
           <div class="card-body">
             <h3 class="card-title">Rosemary & Gruyère Savory Scone</h3>
@@ -366,7 +360,6 @@
         <div class="product-card" data-category="beans">
           <div class="product-image-wrap">
             <img src="https://images.unsplash.com/photo-1587734195503-904fca47e0e9?w=600&auto=format&fit=crop&q=80" alt="Dogspeed Blend Whole Bean (12oz)" loading="lazy" decoding="async" width="600" height="375">
-            <span class="card-badge">Signature Roast</span>
           </div>
           <div class="card-body">
             <h3 class="card-title">Dogspeed Blend Whole Bean (12oz)</h3>
@@ -383,7 +376,6 @@
         <div class="product-card" data-category="beans">
           <div class="product-image-wrap">
             <img src="https://images.unsplash.com/photo-1559056199-641a0ac8b55e?w=600&auto=format&fit=crop&q=80" alt="Mexico Oaxaca Pluma Whole Bean (12oz)" loading="lazy" decoding="async" width="600" height="375">
-            <span class="card-badge">Direct Trade</span>
           </div>
           <div class="card-body">
             <h3 class="card-title">Mexico Oaxaca Pluma Whole Bean (12oz)</h3>
@@ -520,7 +512,7 @@
             ` : ''}
             <div class="product-image-wrap">
               <img src="${esc(item.image)}" alt="${esc(item.name)}" loading="lazy" decoding="async" width="600" height="375">
-              ${item.badge ? `<span class="card-badge">${esc(item.badge)}</span>` : ''}
+              ${item.badge ? `` : ''}
             </div>
             <div class="card-body">
               <h3 class="card-title">${esc(item.name)}</h3>

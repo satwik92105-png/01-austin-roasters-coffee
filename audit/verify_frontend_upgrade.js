@@ -258,6 +258,42 @@ async function main() {
       }
       await ctx.close();
     }
+
+    // 5. Verify Part 2 Pill Badge Cleanup & Underline Menu Filter Bar
+    {
+      const ctx = await browser.newContext({ viewport: { width: 1366, height: 768 } });
+      const page = await ctx.newPage();
+      await page.goto(`${baseUrl}/tier3/menu.html`, { waitUntil: 'domcontentloaded' });
+      await page.waitForTimeout(300);
+
+      const menuStyleAudit = await page.evaluate(() => {
+        const eyebrow = document.querySelector('.eyebrow-label');
+        const eyebrowCs = eyebrow ? getComputedStyle(eyebrow) : null;
+        const activeTab = document.querySelector('.menu-filter-tab.active');
+        const tabCs = activeTab ? getComputedStyle(activeTab) : null;
+        return {
+          decorativeCardBadges: document.querySelectorAll('.card-badge').length,
+          eyebrowTransparent: eyebrowCs ? (eyebrowCs.backgroundColor === 'rgba(0, 0, 0, 0)' && eyebrowCs.borderRadius === '0px') : false,
+          activeTabBg: tabCs ? tabCs.backgroundColor : '',
+          activeTabBorderRadius: tabCs ? tabCs.borderRadius : '',
+          hasThreeJsOrSkew: document.documentElement.outerHTML.includes('three.min.js') || document.documentElement.outerHTML.includes('skewY')
+        };
+      });
+
+      if (menuStyleAudit.decorativeCardBadges !== 0) {
+        failures.push(`tier3/menu.html still has ${menuStyleAudit.decorativeCardBadges} decorative .card-badge overlays`);
+      }
+      if (!menuStyleAudit.eyebrowTransparent) {
+        failures.push(`tier3/menu.html eyebrow badge not unboxed: ${JSON.stringify(menuStyleAudit)}`);
+      }
+      if (menuStyleAudit.activeTabBg !== 'rgba(0, 0, 0, 0)' || menuStyleAudit.activeTabBorderRadius !== '0px') {
+        failures.push(`tier3/menu.html category filter tab not underline style: ${JSON.stringify(menuStyleAudit)}`);
+      }
+      if (menuStyleAudit.hasThreeJsOrSkew) {
+        failures.push('tier3/menu.html still references three.min.js or skewY');
+      }
+      await ctx.close();
+    }
   } finally {
     await browser.close();
     server.close();
